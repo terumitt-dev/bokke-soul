@@ -45,6 +45,14 @@ godot --path game
 godot --path game -- --world=/絶対パス/world.glb
 ```
 
+世界に置くもの (敵、的) は、配置のデータ (`game/placements/<世界の名前 (world_id)>.json`) で決めます。場所は測量座標 (東、北) で書き、高さは地面から求めるので、世界を作り直しても、同じ場所を指します。種類は `skeleton` (骸骨の敵)、`dummy` (的)。使えない項目 (種類が不明、id の重複など) は、警告を出して、飛ばします。
+
+```json
+{"version": 1, "world_id": "08OF3006-3ca2682b", "items": [
+  {"id": "skeleton-1", "type": "skeleton", "east": 42525.75, "north": -129068.25}
+]}
+```
+
 地面の色は、地形の隣に `.jpg` (国土地理院の航空写真。`tools/fetch_aerial.py` で作る) があれば、それを貼ります。なければ単色です。
 
 タイトル画面の隅とクレジットには、世界のデータの出典が出ます (データの隣の `.json` から読みます。`tools/README.md` の `--credit` を参照)。

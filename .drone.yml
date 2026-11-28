@@ -137,3 +137,9 @@ steps:
     image: barichello/godot-ci:4.7.2
     commands:
       - sh game/tests/run.sh aerial_test
+
+  # 配置の仕組み (配置のデータの読み込み、使えない項目を飛ばす、測量座標 → ゲームの座標、地面の高さ、置いたノード) の動作テスト
+  - name: placements-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh placements_test

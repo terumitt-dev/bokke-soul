@@ -1,0 +1,129 @@
+extends SceneTree
+
+# 実行: godot --headless --path game --script res://tests/placements_test.gd
+# 配置の仕組みを確かめる: データの読み込み (使えないものは飛ばす)、測量座標 → ゲームの座標、地面の高さ、置いたノード、リポジトリの配置データ
+
+var failures: Array[String] = []
+var directory := ProjectSettings.globalize_path("user://placements_test")
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS " if ok else "FAIL ") + label)
+	if not ok:
+		failures.append(label)
+
+
+func _write(name: String, text: String) -> void:
+	var file := FileAccess.open("%s/%s" % [directory, name], FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func _doc(items: Array, world_id := "w1", version := 1) -> String:
+	return JSON.stringify({"version": version, "world_id": world_id, "items": items})
+
+
+# 東西 0〜40 m、南北 -30〜0 の板。高さは、東へ 0.1 m/m で上る
+func _slope(extra_height := 0.0) -> MeshInstance3D:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
+		Vector3(0, extra_height, -30), Vector3(40, 4.0 + extra_height, -30), Vector3(40, 4.0 + extra_height, 0), Vector3(0, extra_height, 0)])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 3, 1, 2, 3])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	return instance
+
+
+func _initialize() -> void:
+	DirAccess.make_dir_recursive_absolute(directory)
+
+	# 読み込み: ふつうのデータ
+	_write("w1.json", _doc([
+		{"id": "a-1", "type": "skeleton", "east": 1020.0, "north": 2010.0},
+		{"id": "b_2", "type": "dummy", "east": 1005, "north": 2005},
+	]))
+	var items := Placements.load_for("w1", directory)
+	check(items.size() == 2 and items[0].id == "a-1" and items[0].type == "skeleton" and items[1].east == 1005.0, "ふつうのデータを読める (整数も、数として読む)")
+
+	# 使えない項目は、飛ばす (ほかの項目は、置く)
+	_write("w2.json", _doc([
+		{"id": "ok", "type": "dummy", "east": 1.0, "north": 2.0},
+		{"id": "ok", "type": "dummy", "east": 3.0, "north": 4.0},
+		{"id": "bad type", "type": "dummy", "east": 1.0, "north": 2.0},
+		{"id": "../x", "type": "dummy", "east": 1.0, "north": 2.0},
+		{"id": "unknown", "type": "dragon", "east": 1.0, "north": 2.0},
+		{"id": "nonnum", "type": "dummy", "east": "1", "north": 2.0},
+		{"id": "nonorth", "type": "dummy", "east": 1.0},
+		"文字列",
+		{"id": "last", "type": "skeleton", "east": 5.0, "north": 6.0},
+	], "w2"))
+	var mixed := Placements.load_for("w2", directory)
+	check(mixed.map(func(i: Dictionary) -> String: return i.id) == ["ok", "last"], "使えない項目 (id の重複・不正、不明な種類、数でない場所、形が違う) は飛ばし、ほかは置く: %s" % [mixed.map(func(i: Dictionary) -> String: return i.id)])
+
+	# ファイルが使えない時は、空
+	_write("broken.json", "{ これは JSON ではありません")
+	_write("old.json", _doc([{"id": "x", "type": "dummy", "east": 1.0, "north": 2.0}], "old", 99))
+	_write("other.json", _doc([{"id": "x", "type": "dummy", "east": 1.0, "north": 2.0}], "different"))
+	_write("noitems.json", JSON.stringify({"version": 1, "world_id": "noitems"}))
+	_write("array.json", "[1, 2]")
+	check(Placements.load_for("nothing", directory).is_empty(), "ファイルがなければ、空 (何も置かずに動く)")
+	check(Placements.load_for("broken", directory).is_empty() and Placements.load_for("array", directory).is_empty(), "壊れたファイル、形が違うファイルは、空")
+	check(Placements.load_for("old", directory).is_empty(), "知らない版のファイルは、空 (読み違えて置かない)")
+	check(Placements.load_for("other", directory).is_empty(), "ファイルの world_id が、世界と違えば、空 (名前をつけ違えても、別の世界に置かない)")
+	check(Placements.load_for("noitems", directory).is_empty() and Placements.load_for("", directory).is_empty(), "items がない、世界の名前が空なら、空")
+
+	# 測量座標 → タイルの座標: 東は +x、北は -z
+	var origin := Vector3(1000.0, 2000.0, 50.0)
+	var local := Placements.local_xz({"east": 1020.0, "north": 2010.0}, origin)
+	check(is_equal_approx(local.x, 20.0) and is_equal_approx(local.y, -10.0), "東へ 20 m は x = +20、北へ 10 m は z = -10: %s" % [local])
+
+	# 置く: 地面の高さに (斜面の上。持ち上げる量は、種類ごと)。タイルの位置 (offset) を足す。地面がなければ、飛ばす
+	var parent := Node3D.new()
+	root.add_child(parent)
+	var ground := _slope()
+	parent.add_child(ground)
+	ground.position = Vector3(100.0, 0.0, -200.0)  # タイルの位置
+	await process_frame
+	var placed := Placements.place(Placements.load_for("w1", directory), origin, Vector3(100.0, 0.0, -200.0), [ground], parent)
+	check(placed.size() == 2 and placed.has("a-1") and placed.has("b_2"), "置いたノードを、id で返す")
+	var skeleton: Node3D = placed["a-1"]
+	var expected_x := 100.0 + 20.0
+	var expected_z := -200.0 - 10.0
+	check(skeleton is Enemy and skeleton.name == "a-1" and skeleton.get_meta("placement_id") == "a-1", "種類のノードが、id の名前で置かれる")
+	# 斜面: x = 20 で、高さは 2.0 (0.1 m/m)。骸骨は、0.05 持ち上げる
+	check(is_equal_approx(skeleton.global_position.x, expected_x) and is_equal_approx(skeleton.global_position.z, expected_z), "場所は、タイルの座標に、タイルの位置を足したもの: %s" % [skeleton.global_position])
+	check(absf(skeleton.global_position.y - 2.05) < 0.01, "高さは、地面の高さ (斜面の途中の 2.0) + 持ち上げ 0.05: %.3f" % skeleton.global_position.y)
+	check(placed["b_2"] is TrainingDummy and absf((placed["b_2"] as Node3D).global_position.y - 0.5) < 0.01, "的は、持ち上げず、地面の高さに置く (x = 5 の高さ 0.5)")
+	check(Placements.TYPES.skeleton.get("respawn", false) and not Placements.TYPES.dummy.get("respawn", false), "骸骨は、倒しても現れ直す。的は、自分で起き上がる")
+
+	var outside := Placements.place([{"id": "far", "type": "dummy", "east": 1500.0, "north": 2000.0, "ignored": true}], origin, Vector3.ZERO, [_slope()], parent)
+	check(outside.is_empty(), "地面のない所 (タイルの外) の項目は、置かない")
+
+	# 地面が重なる所は、いちばん上に置く
+	var lower := _slope()
+	var upper := _slope(5.0)
+	parent.add_child(lower)
+	parent.add_child(upper)
+	await process_frame
+	var layered := Placements.place([{"id": "top", "type": "dummy", "east": 1020.0, "north": 2010.0}], origin, Vector3.ZERO, [lower, upper], parent)
+	check(layered.has("top") and absf((layered["top"] as Node3D).global_position.y - 7.0) < 0.01, "地面が重なる所は、いちばん上 (2.0 と 7.0 の、7.0) に置く")
+
+	# リポジトリの配置データ: 篝火 (08OF3006) からの位置が、決めた通り (的は東へ 3.5 m、北へ 1 m。骸骨は西へ 7 m、北へ 9 m)
+	var real := Placements.load_for("08OF3006-3ca2682b")
+	check(real.size() == 2, "リポジトリの配置データ (寒天林道) を読める")
+	var fire := Vector3(42532.75, -129077.25, 1112.502)  # 篝火 (測量座標)
+	var tile_origin := Vector3(42400.25, -129299.75, 1061.53)
+	var fire_local := Placements.local_xz({"east": fire.x, "north": fire.y}, tile_origin)
+	for item in real:
+		var at := Placements.local_xz(item, tile_origin) - fire_local
+		if item.type == "dummy":
+			check(at.is_equal_approx(Vector2(3.5, -1.0)), "的は、篝火の東へ 3.5 m、北へ 1 m: %s" % [at])
+		else:
+			check(at.is_equal_approx(Vector2(-7.0, -9.0)), "骸骨は、篝火の西へ 7 m、北へ 9 m: %s" % [at])
+
+	parent.queue_free()
+	await process_frame
+	quit(1 if failures.size() > 0 else 0)

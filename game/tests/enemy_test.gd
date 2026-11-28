@@ -20,18 +20,26 @@ func _action_event(action: String) -> InputEventAction:
 	return event
 
 
+# 配置の id から、置かれたノードを探す
+func _placed(scene: Node, id: String) -> Node:
+	for node in scene.find_children("*", "Node3D", true, false):
+		if node.has_meta("placement_id") and node.get_meta("placement_id") == id:
+			return node
+	return null
+
+
 func _frames(count: int) -> void:
 	for i in count:
 		await physics_frame
 
 
-# 平らな広い地面 (60 m 四方) の GLB を作る。敵と的が置ける広さが要る
+# 平らな広い地面 (60 m 四方。西南の角が原点) の GLB を作る。敵と的が置ける広さが要る
 func _write_flat_glb(path: String) -> void:
 	var cells := 12  # 5 m の格子 (始める場所は、中央に近い頂点の上になる)
 	var vertices := PackedVector3Array()
 	for z in cells + 1:
 		for x in cells + 1:
-			vertices.append(Vector3(-30.0 + x * 5.0, 0.0, -30.0 + z * 5.0))
+			vertices.append(Vector3(x * 5.0, 0.0, -60.0 + z * 5.0))  # 東西 0〜60、南北 -60〜0 (タイルの座標)
 	var indices := PackedInt32Array()
 	for z in cells:
 		for x in cells:
@@ -155,17 +163,30 @@ func _initialize() -> void:
 	# 世界での置き方: 敵と的が、始める世界の篝火の近くにいる。倒しても、休むと、また現れる
 	var flat_path := ProjectSettings.globalize_path("user://enemy_test_flat.glb")
 	_write_flat_glb(flat_path)
+	# 世界の情報 (.json) と、配置のデータ。原点 (東 1000、北 2000) から、東へ 10 m、北へ 10 m の所に敵、東へ 14 m、北へ 12 m の所に的
+	var file := FileAccess.open(flat_path.get_basename() + ".json", FileAccess.WRITE)
+	file.store_string(JSON.stringify({"origin": [1000.0, 2000.0, 0.0], "size": [60.0, 1.0, 60.0], "world_id": "enemy-flat", "name": "平らな地面"}))
+	file.close()
+	var placements_dir := ProjectSettings.globalize_path("user://enemy_test_placements")
+	DirAccess.make_dir_recursive_absolute(placements_dir)
+	file = FileAccess.open(placements_dir + "/enemy-flat.json", FileAccess.WRITE)
+	file.store_string(JSON.stringify({"version": 1, "world_id": "enemy-flat", "items": [
+		{"id": "skeleton-1", "type": "skeleton", "east": 1010.0, "north": 2010.0},
+		{"id": "dummy-1", "type": "dummy", "east": 1014.0, "north": 2012.0},
+	]}))
+	file.close()
 	var world_scene: Node = load("res://scenes/world_local.tscn").instantiate()
 	var settings := GameSettings.new()
 	settings.weather_enabled = false
 	world_scene.get_node("DayNight").settings = settings
 	world_scene.get_node("World").world_path = flat_path
 	world_scene.get_node("World").save_enabled = false
+	world_scene.get_node("World").placements_directory = placements_dir
 	root.add_child(world_scene)
 	await _frames(60)
 	var world_player: CharacterBody3D = world_scene.get_node("Player")
-	var placed: Enemy = world_scene.find_child("Enemy", true, false)
-	check(placed != null and world_scene.find_child("TrainingDummy", true, false) != null, "世界に、敵と、的が置かれている")
+	var placed: Enemy = _placed(world_scene, "skeleton-1")
+	check(placed != null and _placed(world_scene, "dummy-1") != null, "世界に、敵と、的が置かれている")
 	placed.take_damage(1000.0, world_player)
 	await create_timer(2.4).timeout
 	check(get_nodes_in_group("enemy").filter(func(e: Node) -> bool: return is_instance_valid(e) and e.state != Enemy.State.DEAD).is_empty(), "倒した敵は、消えている")

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "world_id": "08OF3006-3ca2682b",
+  "items": [
+    {
+      "id": "dummy-1",
+      "type": "dummy",
+      "east": 42536.25,
+      "north": -129076.25
+    },
+    {
+      "id": "skeleton-1",
+      "type": "skeleton",
+      "east": 42525.75,
+      "north": -129068.25
+    }
+  ]
+}
