@@ -1,7 +1,7 @@
 class_name TrainingDummy
 extends StaticBody3D
 # 的 (案山子)。当てると、ダメージの数字が浮き、体力がなくなると倒れて、しばらくして起き上がる。
-# 戦闘を試すための仮のもの。敵 (動く、攻撃してくる) は、あとで足す。置き方は、配置の仕組みができたら、そちらへ移す
+# 戦闘を試すための仮のもの。置き方は、配置のデータ (game/placements/、Placements) で決める
 
 signal damaged(amount: float)
 signal defeated

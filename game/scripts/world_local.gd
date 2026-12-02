@@ -36,6 +36,7 @@ const CLOSE_HOLD_SECONDS := 8.0  # 閉じる時に保存に失敗した時、終
 @export var save_enabled := true
 # 出口で、実際に場面を切り替えるか。テストでは、切り替えずに、引き継ぎ (WorldLoader.arrival) だけを確かめる
 var auto_change_scene := true
+var placements_directory := Placements.DEFAULT_DIRECTORY  # 置くものの、配置のデータの置き場 (テストで差し替える)
 # 地域で、まとめて読み込むタイルの数の上限。テストでは、小さくして、読み込まなかった隣へ移れることを確かめる
 var max_tiles := MAX_REGION_TILES
 
@@ -72,7 +73,6 @@ var _traveling := false
 var _overlay: CanvasLayer
 var _veil: ColorRect
 var _veil_label: Label
-var _enemy_spot := Vector3.ZERO  # 敵の、最初にいる場所
 var _menu: TravelMenu
 var _menu_destinations: Array[Dictionary] = []
 
@@ -122,8 +122,7 @@ func _ready() -> void:
 		player.spawn_position = start
 		home["fire"] = _add_start_bonfire(home.meshes, start)  # 始まりの篝火も、タイルの篝火として、火の状態を持つ
 	_update_fall_limit()
-	_add_training_dummy(home)
-	_add_enemy(home)
+	_place_objects(home)
 
 	_place_arrival(home.meshes)
 	_setup_points_position = player.global_position  # テスト用: 探索地図を作る時の、プレイヤーの位置
@@ -134,6 +133,8 @@ func _ready() -> void:
 	_update_current(true)
 	_finish_arrival()
 	player.travel_requested.connect(_on_travel_requested)
+	player.rested.connect(func(_position: Vector3) -> void: _reset_enemies())
+	player.revived.connect(_reset_enemies)
 	player.combat.died.connect(_close_travel_menu)  # 一覧を開いている間に倒れたら、閉じる (行き先を選べない)
 	if not _pending.is_empty():
 		_stream_tiles()
@@ -165,54 +166,29 @@ func _stream_tiles() -> void:
 	region_loaded.emit()
 
 
-# 戦闘を試すための的 (仮)。始める世界の篝火の、少し横に置く。地面の高さは、メッシュの面から求める。
-# 戦闘の土台のためだけの、仮のもの。置き方は、配置の仕組みができたら、そちらへ移す
-func _add_training_dummy(home: Dictionary) -> void:
-	var fire: Node3D = home.fire
-	if fire == null:
+# 世界に置くもの (敵、的など) を、配置のデータ (game/placements/<world_id>.json) から置く。置く場所は、そのタイルの地面の上
+func _place_objects(tile: Dictionary) -> void:
+	var entry: Dictionary = tile.entry
+	if entry.is_empty():
 		return
-	var spot: Vector3 = fire.global_position + Vector3(3.5, 0.0, -1.0)
-	var heights := WorldLoader.surface_heights(home.meshes, spot.x, spot.z)
-	if heights.is_empty():
-		return
-	heights.sort_custom(func(a: float, b: float) -> bool: return absf(a - fire.global_position.y) < absf(b - fire.global_position.y))
-	var dummy := TrainingDummy.new()
-	dummy.name = "TrainingDummy"
-	add_child(dummy)
-	dummy.global_position = Vector3(spot.x, heights[0], spot.z)
+	tile["items"] = Placements.load_for(entry.world_id, placements_directory)
+	tile["placed"] = Placements.place(tile["items"], entry.origin, tile.offset, tile.meshes, self)
 
 
-# 敵 (骸骨) を 1 体、始める世界の篝火の、少し離れた所に置く。仮の置き方 (配置の仕組みができたら、そちらへ移す)。
-# プレイヤーが休んだ時と、倒れて復活した時に、立て直す (倒していれば、また現れる)
-func _add_enemy(home: Dictionary) -> void:
-	var fire: Node3D = home.fire
-	if fire == null:
-		return
-	var spot: Vector3 = fire.global_position + Vector3(-7.0, 0.0, -9.0)
-	var heights := WorldLoader.surface_heights(home.meshes, spot.x, spot.z)
-	if heights.is_empty():
-		return
-	heights.sort_custom(func(a: float, b: float) -> bool: return absf(a - fire.global_position.y) < absf(b - fire.global_position.y))
-	_enemy_spot = Vector3(spot.x, heights[0] + 0.05, spot.z)
-	_spawn_enemy()
-	player.rested.connect(func(_position: Vector3) -> void: _reset_enemies())
-	player.revived.connect(_reset_enemies)
-
-
-func _spawn_enemy() -> void:
-	var enemy := Enemy.new()
-	enemy.name = "Enemy"
-	add_child(enemy)
-	enemy.global_position = _enemy_spot
-	enemy.spawn_position = _enemy_spot
-
-
-# 敵を、最初の状態に戻す。倒した敵は、また現れる
+# 倒した敵が、また現れる (プレイヤーが休んだ時と、倒れて復活した時)。倒していない敵は、最初の状態に戻る
 func _reset_enemies() -> void:
-	for enemy: Enemy in get_tree().get_nodes_in_group("enemy"):
-		enemy.reset()
-	if _enemy_spot != Vector3.ZERO and get_tree().get_nodes_in_group("enemy").filter(func(e: Node) -> bool: return e.state != Enemy.State.DEAD).is_empty():
-		_spawn_enemy()
+	for tile in _tiles:
+		for item: Dictionary in tile.get("items", []):
+			if not Placements.TYPES[item.type].get("respawn", false):
+				continue
+			var node: Variant = tile.placed.get(item.id)
+			if is_instance_valid(node) and node.state != Enemy.State.DEAD:
+				node.reset()
+				continue
+			if is_instance_valid(node):
+				node.queue_free()  # 倒れて、消えるのを待っている敵は、先に片付ける
+			var entry: Dictionary = tile.entry
+			tile.placed[item.id] = Placements.spawn(item, entry.origin, tile.offset, tile.meshes, self)
 
 
 # 当たり判定 (面ごとの三角形の形) を、少しずつ作る。三角形を、東西に COLLISION_STRIPS 本の帯に分ける作業は、別のスレッドで行い、
@@ -277,6 +253,7 @@ func _attach_tile(tile: Dictionary) -> void:
 		tile["fire"] = _add_start_bonfire(tile.meshes, WorldLoader.pick_start(tile.meshes, center), "StartBonfire_" + tile.path.get_file().get_basename())
 	_update_fall_limit()
 	tile["points"] = _add_points(tile.world, false)
+	_place_objects(tile)
 	if _save_active:
 		var result := SaveGame.read(tile.path)
 		if result.status == "unavailable":
