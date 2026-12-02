@@ -118,9 +118,9 @@ func _initialize() -> void:
 	var layered := Placements.place([{"id": "top", "type": "dummy", "east": 1020.0, "north": 2010.0}], origin, Vector3.ZERO, [lower, upper], parent)
 	check(layered.has("top") and absf((layered["top"] as Node3D).global_position.y - 7.0) < 0.01, "地面が重なる所は、いちばん上 (2.0 と 7.0 の、7.0) に置く")
 
-	# リポジトリの配置データ: 篝火 (08OF3006) からの位置が、決めた通り (的は東へ 3.5 m、北へ 1 m。骸骨は西へ 7 m、北へ 9 m)
+	# リポジトリの配置データ: 篝火 (08OF3006) からの位置が、決めた通り (的は東へ 3.5 m、北へ 1 m。骸骨は西へ 7 m、北へ 9 m。魔法使いは西へ 9.5 m、北へ 11 m)
 	var real := Placements.load_for("08OF3006-3ca2682b")
-	check(real.size() == 2, "リポジトリの配置データ (寒天林道) を読める")
+	check(real.size() == 3, "リポジトリの配置データ (寒天林道) を読める")
 	var fire := Vector3(42532.75, -129077.25, 1112.502)  # 篝火 (測量座標)
 	var tile_origin := Vector3(42400.25, -129299.75, 1061.53)
 	var fire_local := Placements.local_xz({"east": fire.x, "north": fire.y}, tile_origin)
@@ -128,10 +128,18 @@ func _initialize() -> void:
 		var at := Placements.local_xz(item, tile_origin) - fire_local
 		if item.type == "dummy":
 			check(at.is_equal_approx(Vector2(3.5, -1.0)), "的は、篝火の東へ 3.5 m、北へ 1 m: %s" % [at])
-		else:
+		elif item.type == "skeleton":
 			check(at.is_equal_approx(Vector2(-7.0, -9.0)), "骸骨は、篝火の西へ 7 m、北へ 9 m: %s" % [at])
 			check(at.length() > Bonfire.SAFE_RADIUS, "骸骨は、篝火の守り (%.0f m) の外にいる (%.1f m)" % [Bonfire.SAFE_RADIUS, at.length()])
 			check(is_equal_approx(item.trigger_radius, 20.0) and not item.night_only, "骸骨は、20 m まで近づくと現れる。昼も夜もいる")
+		else:
+			check(item.type == "skeleton_mage" and at.is_equal_approx(Vector2(-9.5, -11.0)), "魔法使いは、篝火の西へ 9.5 m、北へ 11 m: %s" % [at])
+			check(at.length() > Bonfire.SAFE_RADIUS, "魔法使いは、篝火の守り (%.0f m) の外にいる (%.1f m)" % [Bonfire.SAFE_RADIUS, at.length()])
+			check(item.night_only and is_equal_approx(item.trigger_radius, 25.0), "魔法使いは、夜だけ、25 m まで近づくと現れる")
+	check(Placements.TYPES["skeleton_mage"].get("hostile", false) and Placements.TYPES["skeleton_mage"].get("respawn", false), "魔法使いは敵 (篝火の守りの中に置かない)。休むと、また現れる")
+	var made: Node = Placements.TYPES["skeleton_mage"].create.call()
+	check(made is SkeletonMage, "種類 skeleton_mage は、骸骨の魔法使いを作る")
+	made.free()
 
 	# 出る条件を読む: 省略すると、いつもいる (trigger_radius 0、night_only でない)。形が違えば、飛ばす
 	_write("w3.json", _doc([

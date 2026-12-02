@@ -123,13 +123,13 @@
 
 | 項目 | 内容 |
 |---|---|
-| 名称 | KayKit : Skeletons Character Pack (1.0) の Skeleton Minion と、Skeleton Blade |
+| 名称 | KayKit : Skeletons Character Pack (1.0) の Skeleton Minion、Skeleton Mage と、Skeleton Blade、Skeleton Staff |
 | 作者 | Kay Lousberg (www.kaylousberg.com) |
-| 取得元 | https://github.com/KayKit-Game-Assets/KayKit-Skeletons-1.0 (配布元の GitHub) |
+| 取得元 | https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0 (配布元の GitHub。`addons/kaykit_character_pack_skeletons/Characters/gltf/` と `Assets/gltf/`) |
 | ライセンス | CC0 1.0 (パブリックドメイン)。配布元の LICENSE.txt に、自由に使える旨がある。出典の表示は、任意 |
-| 取得日 | 2026-11-26 |
-| 置き場 | `game/assets/characters/kaykit_skeletons/` (モデル 1 つと、質感、武器 `weapons/`、配布元の LICENSE.txt) |
+| 取得日 | 2026-11-26 (Minion、Blade)、2026-12-02 (Mage、Staff) |
+| 置き場 | `game/assets/characters/kaykit_skeletons/` (モデル 2 つと、質感、武器 `weapons/`、配布元の LICENSE.txt) |
 | 加工 | モデルは、そのまま。ゲームで、背の高さと、手に持つ武器を合わせ、動きの対応を付ける |
 | 出典表示 | ゲームのクレジットに、載せている (任意) |
 
-配布元のページには、「そのままの複製を売らない、自分のものと主張しない」というお願いがある。このリポジトリは、素材を売っていない。素材のファイルは、ゲームに必要な 1 つだけを入れている。
+配布元のページには、「そのままの複製を売らない、自分のものと主張しない」というお願いがある。このリポジトリは、素材を売っていない。素材のファイルは、ゲームに使うものだけを入れている。
