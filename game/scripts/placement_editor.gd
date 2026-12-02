@@ -247,6 +247,11 @@ func change_radius(found: Dictionary, delta: float) -> void:
 	status = "%s の出る距離: %s" % [item.id, "いつも" if item.trigger_radius <= 0.0 else "%d m" % int(item.trigger_radius)]
 
 
+# 変えたが、保存していない配置があるか
+func has_unsaved() -> bool:
+	return not dirty.is_empty()
+
+
 # 変えたタイルの、配置のデータを書く。全部書けたら OK
 func save() -> Error:
 	var result := OK

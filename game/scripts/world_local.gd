@@ -261,6 +261,8 @@ func _discard(node: Node) -> void:
 # 編集を始める: 出る条件に関係なく、全ての項目を出し、置いたものは、止める (動かない、攻撃しない)
 func edit_begin() -> void:
 	editing = true
+	for bolt in get_tree().get_nodes_in_group("enemy_projectile"):
+		bolt.queue_free()  # 飛んでいる魔法の弾は、消す (止めただけでは、残って、編集をやめた時に、当たる)
 	for tile in _tiles:
 		if tile.has("items"):
 			_edit_show_tile(tile)
@@ -597,8 +599,20 @@ func _physics_process(delta: float) -> void:
 	if Time.get_ticks_msec() < _arrived_at + EXIT_COOLDOWN_MS:
 		return
 	var direction := WorldRegistry.edge_toward(_entry, player.global_position - _tiles[_current].offset, EXIT_MARGIN, _exits)
-	if not direction.is_empty():
-		_travel(direction)
+	if direction.is_empty():
+		return
+	if _edit_blocks_travel():
+		_arrived_at = Time.get_ticks_msec()  # 知らせを出し続けないよう、しばらく間を置く
+		return
+	_travel(direction)
+
+
+# 配置を編集している間、または、変えた配置を保存していない間は、場面を切り替えない (切り替えると、編集が、警告なく失われる)
+func _edit_blocks_travel() -> bool:
+	if editor == null or not (editing or editor.has_unsaved()):
+		return false
+	_notify("配置の編集中、または未保存の変更があるので、ほかのマップへは移れません (F2 で編集に入り、F3 で保存)")
+	return true
 
 
 # 隣のマップへ移る。いまの様子を保存して、暗転して、行き先と、着く位置 (測量座標で同じ場所を、端から少し内側へ) を引き継ぐ
@@ -656,7 +670,7 @@ func _depart(target: Dictionary, position: Variant) -> void:
 # 同じ地域の篝火へは、暗転して、その場へ。別の地域の篝火へは、場面を切り替えて移る (読み込む)。
 # 移るだけで、復帰地点は変えない (休むのは、別の操作)
 func _on_travel_requested(here: Node3D) -> void:
-	if _traveling or (is_instance_valid(_menu) and _menu.is_open()):
+	if _traveling or (is_instance_valid(_menu) and _menu.is_open()) or _edit_blocks_travel():
 		return
 	_menu_destinations = _travel_destinations(here)
 	if _menu_destinations.is_empty():

@@ -223,6 +223,22 @@ func _initialize() -> void:
 	await _frames(3)
 	check(_placed(scene, "skeleton-2") == null and tile.defeated.has("skeleton-2"), "編集で置いた敵も、倒すと記録され、休むまで、現れ直さない")
 
+	# 編集を始めると、飛んでいる魔法の弾は、消える。編集中は、ダメージを受けない
+	player.global_position = Vector3(45.0, 1.0, -45.0)  # 篝火の守りの外 (守りの中では、弾は、すぐ消える)
+	player.velocity = Vector3.ZERO
+	await _frames(10)
+	var bolt := MagicBolt.launch(world, player.global_position + Vector3(8.0, 1.0, 0.0), player.global_position + Vector3(0.0, 1.0, 0.0), null)
+	await process_frame
+	check(bolt != null and is_instance_valid(bolt) and not bolt.is_queued_for_deletion(), "(準備) 魔法の弾が、飛んでいる (守りの外)")
+	editor.set_active(true)
+	await process_frame
+	check(get_nodes_in_group("enemy_projectile").filter(func(b: Node) -> bool: return is_instance_valid(b) and not b.is_queued_for_deletion()).is_empty(), "編集を始めると、飛んでいる魔法の弾は、消える")
+	var health_before: float = player.combat.health
+	check(not player.take_damage(30.0) and is_equal_approx(player.combat.health, health_before), "編集中は、プレイヤーは、ダメージを受けない")
+	editor.set_active(false)
+	check(player.take_damage(1.0), "編集を終えると、またダメージを受ける")
+	player.combat.revive()
+
 	# 編集中に、タイルが読み込み終わった時 (_place_objects) も、全部出して、止める
 	editor.set_active(true)
 	for each in tile.items:
