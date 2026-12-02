@@ -94,5 +94,8 @@ static func spawn(item: Dictionary, origin: Vector3, offset: Vector3, meshes: Ar
 	node.name = item.id
 	parent.add_child(node)
 	node.global_position = Vector3(x, heights[heights.size() - 1] + float(spec.lift), z)  # 地面が重なる所は、いちばん上
+	# add_child の時点 (_ready) では、まだ原点にいる。戻る場所 (敵の spawn_position) は、置いた場所にし直す
+	if "spawn_position" in node:
+		node.set("spawn_position", node.global_position)
 	node.set_meta("placement_id", item.id)
 	return node

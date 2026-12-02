@@ -96,6 +96,12 @@ func _initialize() -> void:
 	# 斜面: x = 20 で、高さは 2.0 (0.1 m/m)。骸骨は、0.05 持ち上げる
 	check(is_equal_approx(skeleton.global_position.x, expected_x) and is_equal_approx(skeleton.global_position.z, expected_z), "場所は、タイルの座標に、タイルの位置を足したもの: %s" % [skeleton.global_position])
 	check(absf(skeleton.global_position.y - 2.05) < 0.01, "高さは、地面の高さ (斜面の途中の 2.0) + 持ち上げ 0.05: %.3f" % skeleton.global_position.y)
+	var placed_enemy := skeleton as Enemy
+	check(placed_enemy.spawn_position.is_equal_approx(placed_enemy.global_position), "骸骨の戻る場所 (spawn_position) は、置いた場所 (原点ではない): %s" % [placed_enemy.spawn_position])
+	var placed_at := placed_enemy.global_position
+	placed_enemy.global_position = placed_at + Vector3(5.0, 0.0, 5.0)  # 追いかけて、動いた
+	placed_enemy.reset()  # 休む・復活の時の、立て直し
+	check(placed_enemy.global_position.is_equal_approx(placed_at), "立て直すと、置いた場所に戻る (原点へ飛ばない): %s" % [skeleton.global_position])
 	check(placed["b_2"] is TrainingDummy and absf((placed["b_2"] as Node3D).global_position.y - 0.5) < 0.01, "的は、持ち上げず、地面の高さに置く (x = 5 の高さ 0.5)")
 	check(Placements.TYPES.skeleton.get("respawn", false) and not Placements.TYPES.dummy.get("respawn", false), "骸骨は、倒しても現れ直す。的は、自分で起き上がる")
 
