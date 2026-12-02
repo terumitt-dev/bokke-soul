@@ -12,7 +12,8 @@
       "id": "skeleton-1",
       "type": "skeleton",
       "east": 42525.75,
-      "north": -129068.25
+      "north": -129068.25,
+      "trigger_radius": 20.0
     }
   ]
 }

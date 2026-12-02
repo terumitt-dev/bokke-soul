@@ -28,6 +28,7 @@ const STREAM_INTERVAL := 0.3  # 地域の残りのタイルを、1 つ読み込�
 const FALL_MARGIN := 20.0  # 地域でいちばん低い地面から、これだけ下まで落ちたら、位置を見失う (m)
 const NOTICE_SECONDS := 3.0  # 保存に失敗した知らせを出しておく時間 (休んだ知らせより長い)
 const CLOSE_HOLD_SECONDS := 8.0  # 閉じる時に保存に失敗した時、終了を保留しておく時間
+const PLACEMENT_INTERVAL := 0.25  # 置くもの (敵など) の、出る条件 (近さ、夜) を確かめる間隔 (秒)
 
 @export var world_path := ""
 # 点の表現の方式 (mesh_and_points / points_only / off)。空なら、設定ファイルから読む
@@ -57,6 +58,7 @@ var _last_safe := Vector3.ZERO  # 最後に、立っていてよい所にいた�
 var _pending: Array[Dictionary] = []  # まだ読み込んでいないタイル (始める世界から近い順)
 var _streaming := false
 var _tiles: Array[Dictionary] = []
+var _placement_timer := 0.0  # 出る条件を、最後に確かめてからの時間 (秒)
 var _current := 0  # いま、プレイヤーがいるタイル
 var _entries: Array[Dictionary] = []  # 置き場の、遊べるマップの一覧
 var _points: PointWorld  # 始める世界の点の表現
@@ -166,29 +168,101 @@ func _stream_tiles() -> void:
 	region_loaded.emit()
 
 
-# 世界に置くもの (敵、的など) を、配置のデータ (game/placements/<world_id>.json) から置く。置く場所は、そのタイルの地面の上
+# 世界に置くもの (敵、的など) を、配置のデータ (game/placements/<world_id>.json) から読む。置く場所は、そのタイルの地面の上。
+# いま現れてよいもの (出る条件: Placements.wants) だけを置き、残りは、条件に合った時に置く (_update_placements)
 func _place_objects(tile: Dictionary) -> void:
 	var entry: Dictionary = tile.entry
 	if entry.is_empty():
 		return
 	tile["items"] = Placements.load_for(entry.world_id, placements_directory)
-	tile["placed"] = Placements.place(tile["items"], entry.origin, tile.offset, tile.meshes, self)
+	tile["placed"] = {}  # id → 置いたノード (いま、いるもの)
+	tile["defeated"] = {}  # 倒した敵の id。休む・復活するまで、近づいても、夜でも、現れない
+	tile["skipped"] = {}  # 置けない項目の id (地面がない、篝火の守りの中)。もう試さない
+	_update_tile_placements(tile, is_night())
 
 
-# 倒した敵が、また現れる (プレイヤーが休んだ時と、倒れて復活した時)。倒していない敵は、最初の状態に戻る
+# 出る条件に合わせて、置く・片付ける (PLACEMENT_INTERVAL ごと)。片付けるのは、戦っていない時だけ
+func _update_placements() -> void:
+	var night := is_night()
+	for tile in _tiles:
+		if tile.has("items"):
+			_update_tile_placements(tile, night)
+
+
+func _update_tile_placements(tile: Dictionary, night: bool) -> void:
+	var entry: Dictionary = tile.entry
+	var fires := _fires()
+	for item: Dictionary in tile.items:
+		if tile.skipped.has(item.id) or tile.defeated.has(item.id):
+			continue
+		var at := Placements.position_of(item, entry.origin, tile.offset)
+		var node: Variant = tile.placed.get(item.id)
+		if is_instance_valid(node):
+			if _is_calm(node) and Placements.should_leave(item, at, player.global_position, night):
+				_discard(node)
+				tile.placed.erase(item.id)
+			continue
+		if not Placements.wants(item, at, player.global_position, night):
+			continue
+		if Placements.TYPES[item.type].get("hostile", false) and Bonfire.shelters(fires, at):
+			push_warning("篝火の守りの中の敵は、置きません: " + item.id)
+			tile.skipped[item.id] = true
+			continue
+		var spawned := Placements.spawn(item, entry.origin, tile.offset, tile.meshes, self)
+		if spawned == null:
+			tile.skipped[item.id] = true  # 地面がない (Placements.spawn が、知らせた)
+			continue
+		tile.placed[item.id] = spawned
+		if spawned is Enemy:
+			var defeated: Dictionary = tile.defeated
+			var id: String = item.id
+			(spawned as Enemy).defeated.connect(func() -> void: defeated[id] = true)
+
+
+# 片付けてよいか: 敵は、待っている (IDLE) 時だけ。戦っている途中、倒れている途中には、消さない。ほかのものは、いつでも
+func _is_calm(node: Node) -> bool:
+	return not (node is Enemy) or (node as Enemy).state == Enemy.State.IDLE
+
+
+# ノードを片付ける。名前を変えてから消す (同じフレームに、同じ id で置き直しても、名前が重ならない)
+func _discard(node: Node) -> void:
+	node.name = "%s_gone_%d" % [node.name, node.get_instance_id()]
+	node.queue_free()
+
+
+# 読み込んだタイルの篝火
+func _fires() -> Array:
+	var fires := []
+	for tile in _tiles:
+		if tile.get("fire") != null:
+			fires.append(tile.fire)
+	return fires
+
+
+# いまが夜か (太陽が地平線の下。18 時〜6 時)。昼夜がまだ始まっていなければ、昼とみなす (夜だけの敵は、始まってから現れる)
+func is_night() -> bool:
+	var day_night := get_node_or_null("../DayNight")
+	if day_night == null or day_night.get("time") == null:
+		return false
+	return SkyPalette.sun_height(day_night.time.hour) < 0.0
+
+
+# 倒した敵が、また現れる (プレイヤーが休んだ時と、倒れて復活した時)。倒していない敵は、最初の状態に戻る。
+# 出る条件 (近さ、夜) に合わない敵は、条件に合った時に現れる
 func _reset_enemies() -> void:
 	for tile in _tiles:
 		for item: Dictionary in tile.get("items", []):
 			if not Placements.TYPES[item.type].get("respawn", false):
 				continue
+			tile.defeated.erase(item.id)
 			var node: Variant = tile.placed.get(item.id)
 			if is_instance_valid(node) and node.state != Enemy.State.DEAD:
 				node.reset()
 				continue
 			if is_instance_valid(node):
-				node.queue_free()  # 倒れて、消えるのを待っている敵は、先に片付ける
-			var entry: Dictionary = tile.entry
-			tile.placed[item.id] = Placements.spawn(item, entry.origin, tile.offset, tile.meshes, self)
+				_discard(node)  # 倒れて、消えるのを待っている敵は、先に片付ける
+			tile.placed.erase(item.id)
+	_update_placements()
 
 
 # 当たり判定 (面ごとの三角形の形) を、少しずつ作る。三角形を、東西に COLLISION_STRIPS 本の帯に分ける作業は、別のスレッドで行い、
@@ -429,11 +503,15 @@ func _finish_arrival() -> void:
 	_fade(0.0)  # 暗転から、戻す
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _tiles.is_empty():
 		return
 	_keep_out_of_unready()
 	_update_current()
+	_placement_timer += delta
+	if _placement_timer >= PLACEMENT_INTERVAL:
+		_placement_timer = 0.0
+		_update_placements()
 	if _traveling or _exits.is_empty() or player.rescanning:
 		return
 	if Time.get_ticks_msec() < _arrived_at + EXIT_COOLDOWN_MS:
