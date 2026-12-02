@@ -84,6 +84,18 @@ func _initialize() -> void:
 		await physics_frame
 	check(WorldLoader.arrival.is_empty() and not world._traveling, "隣のない西の端では、移らない")
 
+	# 配置を変えて、保存していない間は、移らない (移ると、編集が、警告なく失われる)。保存すれば、移れる
+	check(world.editor != null, "(準備) デバッグビルドでは、配置エディタがある")
+	world.editor.dirty["a"] = true
+	player.global_position = Vector3(size.x - 1.0, 3.0, -size.z / 2.0)
+	for i in 20:
+		await physics_frame
+	await create_timer(0.6).timeout
+	check(WorldLoader.arrival.is_empty() and not world._traveling, "未保存の配置がある間は、東の端に近づいても、移らない")
+	world.editor.dirty.clear()
+	player.global_position = Vector3(size.x / 2.0, 3.0, -size.z / 2.0)  # 端から離れる (保存した途端に、移らないように)
+	await create_timer(1.8).timeout  # 知らせを出し続けないための間 (EXIT_COOLDOWN_MS) を、過ぎる
+
 	# 東の端に近づくと、B へ移る。着く位置は、測量座標で同じ場所を、端から少し内側へ
 	player.pivot.rotation.y = 0.7
 	player.global_position = Vector3(size.x - 1.0, 3.0, -size.z / 2.0)

@@ -149,3 +149,9 @@ steps:
     image: barichello/godot-ci:4.7.2
     commands:
       - sh game/tests/run.sh placements_test
+
+  # 配置エディタ (始める・終わる、見ている先、置く、消す、向き、夜だけ、出る距離、保存、書き出したゲームでは作らない) の動作テスト
+  - name: placement-editor-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh placement_editor_test
