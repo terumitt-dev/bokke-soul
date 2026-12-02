@@ -28,6 +28,7 @@ const ANIMATIONS := {
 	"dodge_left": "Dodge_Left",
 	"dodge_right": "Dodge_Right",
 	"roll": "Sit_Floor_Idle",  # 転がる時の、体を丸めた姿 (モデルに、転がる動きはない。体全体を、前へ 1 回転させて、転がって見せる)
+	"cast": "Spellcast_Shoot",  # 魔法を放つ (骸骨の魔法使い)
 	"hit": "Hit_A",
 	"death": "Death_A",
 }

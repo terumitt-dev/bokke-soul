@@ -132,6 +132,12 @@ steps:
     commands:
       - sh game/tests/run.sh enemy_test
 
+  # 骸骨の魔法使い (遠くから見つける、間合い、魔法の弾、よける・すり抜ける・壁、篝火の守り) の動作テスト
+  - name: mage-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh mage_test
+
   # 航空写真 (地形の隣の .jpg の読み込み、なくても壊れていても動く、地面の素材に、地形の範囲で貼る) の動作テスト
   - name: aerial-test
     image: barichello/godot-ci:4.7.2

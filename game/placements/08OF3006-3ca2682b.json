@@ -14,6 +14,14 @@
       "east": 42525.75,
       "north": -129068.25,
       "trigger_radius": 20.0
+    },
+    {
+      "id": "mage-1",
+      "type": "skeleton_mage",
+      "east": 42523.25,
+      "north": -129066.25,
+      "trigger_radius": 25.0,
+      "night_only": true
     }
   ]
 }

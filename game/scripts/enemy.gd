@@ -5,6 +5,8 @@ extends CharacterBody3D
 # いまは、1 種類の攻撃だけ。見つける範囲は、距離だけ (壁越しでも見つける。視線の判定は、あとで足す)
 # 篝火の守り (Bonfire.SAFE_RADIUS) の中へは入らない。守りの中のプレイヤーは、追わず、攻撃も当たらない。
 # 追うのをやめたら、最初の場所へ歩いて戻る
+# 種類ごとの違い (見た目、体力、範囲、速さ、攻撃の時間) は、下の var で持つ。既定は、骸骨の剣士 (定数)。
+# ほかの種類 (SkeletonMage など) は、_init で、var を変え、_chase (追う動き) と _strike (攻撃が出る瞬間) を差し替える
 
 signal damaged(amount: float)
 signal defeated
@@ -29,6 +31,19 @@ const KNOCKBACK := 3.0  # 当てられた時に、押される速さ (m/s)
 const VANISH_SECONDS := 1.2  # 倒れてから、消えるまで (秒)
 const HOME_STOP := 0.5  # 戻る場所に、これより近ければ、戻り終えた (m)
 
+# 種類ごとの設定 (既定は、骸骨の剣士)
+var model_path := MODEL_PATH
+var weapon_path := WEAPON_PATH
+var max_health := MAX_HEALTH
+var detect_range := DETECT_RANGE
+var lose_range := LOSE_RANGE
+var attack_range := ATTACK_RANGE  # この距離に入ると、攻撃する
+var speed := SPEED
+var attack_hit_time := ATTACK_HIT_TIME
+var attack_time := ATTACK_TIME
+var attack_cooldown := ATTACK_COOLDOWN
+var attack_action := "attack_2"  # 攻撃の動き (CharacterModel.ANIMATIONS の名前)
+
 var health := MAX_HEALTH
 var state := State.IDLE
 var spawn_position := Vector3.ZERO  # 最初にいた場所 (追うのをやめたら、ここへ歩いて戻る。立て直しの場所)
@@ -44,6 +59,7 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 func _ready() -> void:
 	add_to_group("hurtbox")
 	add_to_group("enemy")
+	health = max_health
 	spawn_position = global_position
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -57,8 +73,8 @@ func _ready() -> void:
 	add_child(body)
 	character = CharacterModel.new()
 	character.name = "Character"
-	character.model_path = MODEL_PATH
-	character.weapon_path = WEAPON_PATH
+	character.model_path = model_path
+	character.weapon_path = weapon_path
 	character.weapon_slot = WEAPON_SLOT
 	character.height = 1.7
 	character.weapon_parts = []
@@ -90,29 +106,25 @@ func _physics_process(delta: float) -> void:
 		distance = to_target.length()
 	match state:
 		State.IDLE:
-			if target_alive and distance < DETECT_RANGE and not _sheltered(target):
+			if target_alive and distance < detect_range and not _sheltered(target):
 				state = State.CHASE
 			else:
 				_go_home(delta)
 		State.CHASE:
-			if not target_alive or distance > LOSE_RANGE or _sheltered(target):
+			if not target_alive or distance > lose_range or _sheltered(target):
 				state = State.IDLE
-			elif distance <= ATTACK_RANGE * 0.9 and _cooldown <= 0.0:
+			elif distance <= attack_range * 0.9 and _cooldown <= 0.0:
 				_start_attack(to_target)
 			else:
-				_face(to_target, delta)
-				var move := to_target.normalized() * SPEED if distance > ATTACK_RANGE * 0.7 else Vector3.ZERO
-				velocity.x = move.x
-				velocity.z = move.z
-				character.play_state("run" if distance > ATTACK_RANGE * 0.7 else "idle")
+				_chase(to_target, distance, delta)
 		State.ATTACK:
 			_stop(delta)
 			_timer += delta
-			if not _hit_done and _timer >= ATTACK_HIT_TIME:
+			if not _hit_done and _timer >= attack_hit_time:
 				_hit_done = true
 				_strike(target)
-			if _timer >= ATTACK_TIME:
-				_cooldown = ATTACK_COOLDOWN
+			if _timer >= attack_time:
+				_cooldown = attack_cooldown
 				state = State.CHASE
 		State.STAGGER:
 			velocity.x = move_toward(velocity.x, 0.0, KNOCKBACK * 4.0 * delta)
@@ -122,6 +134,15 @@ func _physics_process(delta: float) -> void:
 				state = State.CHASE
 	_keep_out_of_bonfires(delta)
 	move_and_slide()
+
+
+# 追っている間の動き (攻撃の間合いの外、または、次の攻撃を待つ間)。剣士は、近づく。近すぎる時は、止まって向く
+func _chase(to_target: Vector3, distance: float, delta: float) -> void:
+	_face(to_target, delta)
+	var move := to_target.normalized() * speed if distance > attack_range * 0.7 else Vector3.ZERO
+	velocity.x = move.x
+	velocity.z = move.z
+	character.play_state("run" if distance > attack_range * 0.7 else "idle")
 
 
 # 篝火の守りの中にいるか (守りの中のプレイヤーは、追わない、当たらない)
@@ -138,7 +159,7 @@ func _go_home(delta: float) -> void:
 		character.play_state("idle")
 		return
 	_face(home, delta)
-	var move := home.normalized() * SPEED
+	var move := home.normalized() * speed
 	velocity.x = move.x
 	velocity.z = move.z
 	character.play_state("run")
@@ -181,7 +202,7 @@ func take_damage(amount: float, source: Node = null) -> bool:
 func reset() -> void:
 	if state == State.DEAD:
 		return
-	health = MAX_HEALTH
+	health = max_health
 	state = State.IDLE
 	velocity = Vector3.ZERO
 	global_position = spawn_position
@@ -193,11 +214,11 @@ func _start_attack(to_target: Vector3) -> void:
 	_timer = 0.0
 	_hit_done = false
 	_face(to_target, 1.0)
-	var clip: String = CharacterModel.ANIMATIONS["attack_2"]
-	var speed := 1.0
+	var clip: String = CharacterModel.ANIMATIONS[attack_action]
+	var rate := 1.0
 	if character.animation_player != null and character.animation_player.has_animation(clip):
-		speed = character.animation_player.get_animation(clip).length / ATTACK_TIME  # 振る時間 (ATTACK_TIME) に合わせる
-	character.play_action("attack_2", speed)
+		rate = character.animation_player.get_animation(clip).length / attack_time  # 攻撃の時間 (attack_time) に合わせる
+	character.play_action(attack_action, rate)
 
 
 # 振る: 近く (少し余裕のある範囲) の、前にいるプレイヤーに、ダメージを与える。回避の最初の間は、受けられない
@@ -228,8 +249,8 @@ func _die() -> void:
 
 
 func _stop(delta: float) -> void:
-	velocity.x = move_toward(velocity.x, 0.0, SPEED * 6.0 * delta)
-	velocity.z = move_toward(velocity.z, 0.0, SPEED * 6.0 * delta)
+	velocity.x = move_toward(velocity.x, 0.0, speed * 6.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, speed * 6.0 * delta)
 
 
 # 体を、to の水平の向きへ、少しずつ向ける (正面は、-Z)

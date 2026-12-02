@@ -20,6 +20,7 @@ const DESPAWN_MARGIN := 10.0  # trigger_radius より、これだけ遠くへ離
 #        "hostile": 敵か (篝火の守りの中には置かない。省略は、いいえ)}
 static var TYPES := {
 	"skeleton": {"create": func() -> Node3D: return Enemy.new(), "lift": 0.05, "respawn": true, "hostile": true},  # 倒しても、休むと、また現れる
+	"skeleton_mage": {"create": func() -> Node3D: return SkeletonMage.new(), "lift": 0.05, "respawn": true, "hostile": true},  # 魔法使い。離れた所から、魔法を放つ
 	"dummy": {"create": func() -> Node3D: return TrainingDummy.new(), "lift": 0.0},
 }
 
