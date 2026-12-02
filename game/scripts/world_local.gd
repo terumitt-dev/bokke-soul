@@ -38,6 +38,10 @@ const PLACEMENT_INTERVAL := 0.25  # 置くもの (敵など) の、出る条件 
 # 出口で、実際に場面を切り替えるか。テストでは、切り替えずに、引き継ぎ (WorldLoader.arrival) だけを確かめる
 var auto_change_scene := true
 var placements_directory := Placements.DEFAULT_DIRECTORY  # 置くものの、配置のデータの置き場 (テストで差し替える)
+# 配置エディタ (F2) を使えるか。開発用なので、デバッグビルド (エディタから、または godot --path で動かした時) だけ。書き出したゲームでは、作らない
+var editor_enabled := OS.is_debug_build()
+var editing := false  # 配置エディタで編集している間。出る条件による、置く・片付けるは止める
+var editor: PlacementEditor
 # 地域で、まとめて読み込むタイルの数の上限。テストでは、小さくして、読み込まなかった隣へ移れることを確かめる
 var max_tiles := MAX_REGION_TILES
 
@@ -138,6 +142,10 @@ func _ready() -> void:
 	player.rested.connect(func(_position: Vector3) -> void: _reset_enemies())
 	player.revived.connect(_reset_enemies)
 	player.combat.died.connect(_close_travel_menu)  # 一覧を開いている間に倒れたら、閉じる (行き先を選べない)
+	if editor_enabled:
+		editor = PlacementEditor.new()
+		add_child(editor)  # プレイヤーより後に入るので、入力を、先に受け取る
+		editor.setup(self, player)
 	if not _pending.is_empty():
 		_stream_tiles()
 
@@ -183,6 +191,8 @@ func _place_objects(tile: Dictionary) -> void:
 
 # 出る条件に合わせて、置く・片付ける (PLACEMENT_INTERVAL ごと)。片付けるのは、戦っていない時だけ
 func _update_placements() -> void:
+	if editing:
+		return
 	var night := is_night()
 	for tile in _tiles:
 		if tile.has("items"):
@@ -228,6 +238,63 @@ func _is_calm(node: Node) -> bool:
 func _discard(node: Node) -> void:
 	node.name = "%s_gone_%d" % [node.name, node.get_instance_id()]
 	node.queue_free()
+
+
+# ── 配置エディタ用 (PlacementEditor が使う) ──
+
+# 編集を始める: 出る条件に関係なく、全ての項目を出し、置いたものは、止める (動かない、攻撃しない)
+func edit_begin() -> void:
+	editing = true
+	for tile in _tiles:
+		if not tile.has("items"):
+			continue
+		for item: Dictionary in tile.items:
+			if not is_instance_valid(tile.placed.get(item.id)):
+				edit_refresh(tile, item)
+	_freeze_placed(true)
+
+
+# 編集を終える: 動けるようにして、出る条件に戻す (条件に合わないものは、戦っていなければ、次の確認で片付く)
+func edit_end() -> void:
+	editing = false
+	_freeze_placed(false)
+	for tile in _tiles:
+		if tile.has("items"):
+			tile.skipped.clear()  # 編集で、置けるようになったものがある
+			tile.defeated.clear()
+	_update_placements()
+
+
+# 項目のノードを、置き直す (追加、向きや場所の変更のあと)。置けなければ (地面がない) false
+func edit_refresh(tile: Dictionary, item: Dictionary) -> bool:
+	edit_remove(tile, item.id)
+	var entry: Dictionary = tile.entry
+	var node := Placements.spawn(item, entry.origin, tile.offset, tile.meshes, self)
+	if node == null:
+		return false
+	tile.placed[item.id] = node
+	node.process_mode = Node.PROCESS_MODE_DISABLED if editing else Node.PROCESS_MODE_INHERIT
+	return true
+
+
+# 項目のノードを、片付ける (項目は、そのまま)
+func edit_remove(tile: Dictionary, id: String) -> void:
+	var node: Variant = tile.placed.get(id)
+	if is_instance_valid(node):
+		_discard(node)
+	tile.placed.erase(id)
+
+
+# この位置は、篝火の守りの中か (敵は、置けない)
+func shelters(position: Vector3) -> bool:
+	return Bonfire.shelters(_fires(), position)
+
+
+func _freeze_placed(frozen: bool) -> void:
+	for tile in _tiles:
+		for node: Variant in tile.get("placed", {}).values():
+			if is_instance_valid(node):
+				(node as Node).process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 
 
 # 読み込んだタイルの篝火
@@ -810,6 +877,10 @@ func _on_rested(position: Vector3) -> void:
 
 
 # global 座標 position (水平) を含むタイル。なければ、空
+func tile_at(position: Vector3) -> Dictionary:
+	return _tile_at(position)
+
+
 func _tile_at(position: Vector3) -> Dictionary:
 	for tile in _tiles:
 		if _contains_xz(tile, position):
@@ -954,6 +1025,11 @@ func save_now() -> bool:
 # 画面に、しばらくメッセージを出す。休んだ知らせに上書きされないよう、Player の通知を使う
 func _notify(text: String) -> void:
 	player.notice(text, NOTICE_SECONDS)
+
+
+# 画面に、短い知らせを出す (配置エディタなどが使う)
+func notify(text: String) -> void:
+	_notify(text)
 
 
 func _fail(text: String) -> void:

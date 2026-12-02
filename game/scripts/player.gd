@@ -35,6 +35,7 @@ signal travel_requested(bonfire: Node3D)  # 火を灯した篝火の近くで、
 
 # 入力を受け付けない (移動の一覧を開いている間)。重力だけが効く
 var input_blocked := false
+var edit_mode := false  # 配置エディタで編集している間。戦わない・休まない・移動しない (歩いて、見回すだけ)
 # マウスを、ゲームが握っているか (視点を回す。外れている時の左クリックは、握り直すだけで、攻撃しない)。
 # Input.mouse_mode と同じに保つ。ヘッドレス (テスト) では、Input.mouse_mode が動かないので、この印で判断する
 var mouse_captured := true
@@ -117,6 +118,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and not mouse_captured:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED  # マウスを戻すだけ (その時の左クリックでは、攻撃しない)
 		mouse_captured = true
+	elif edit_mode:
+		return
 	elif event.is_action_pressed("attack"):
 		if not rescanning:
 			combat.try_attack(_input_direction())
