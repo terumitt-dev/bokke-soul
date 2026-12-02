@@ -227,7 +227,7 @@ func _strike(target: Node3D) -> void:
 		return  # 篝火の守りの中には、当たらない
 	var offset := target.global_position - global_position
 	var flat := Vector3(offset.x, 0.0, offset.z)
-	var facing := Basis(Vector3.UP, $Model.rotation.y) * Vector3(0.0, 0.0, -1.0)
+	var facing := facing_direction()
 	if flat.length() <= ATTACK_RANGE + 0.5 and absf(offset.y) < 2.0 and (flat.length() < 0.05 or facing.angle_to(flat.normalized()) < deg_to_rad(80.0)):
 		target.take_damage(ATTACK_DAMAGE, self)
 
@@ -251,6 +251,11 @@ func _die() -> void:
 func _stop(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, speed * 6.0 * delta)
 	velocity.z = move_toward(velocity.z, 0.0, speed * 6.0 * delta)
+
+
+# いま向いている、水平の向き (長さ 1)
+func facing_direction() -> Vector3:
+	return Basis(Vector3.UP, $Model.rotation.y) * Vector3(0.0, 0.0, -1.0)
 
 
 # 体を、to の水平の向きへ、少しずつ向ける (正面は、-Z)

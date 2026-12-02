@@ -3,7 +3,7 @@ extends SceneTree
 # 実行: godot --headless --path game --script res://tests/mage_test.gd
 # 骸骨の魔法使い (SkeletonMage) と、魔法の弾 (MagicBolt) を確かめる: モデルと杖、体力、剣士より遠くから見つける、
 # 魔法が届く所まで近づいて止まる、離れた所から弾を放つ (ダメージは 1 発ずつ決まった量)、近すぎると下がる、
-# 弾は、横へ動けばよけられる、回避の最初の間はすり抜ける、壁で消える、ほかの敵はすり抜ける、
+# 弾は、横へ動けばよけられる、回避の最初の間はすり抜ける、壁で消える (目の前の壁も抜けない)、ほかの敵はすり抜ける、
 # 篝火の守り (守りの中のプレイヤーは狙わない、弾は守りの中へ届かない)
 
 var failures: Array[String] = []
@@ -122,6 +122,20 @@ func _initialize() -> void:
 	await create_timer(1.2).timeout
 	check(is_equal_approx(combat.health, PlayerCombat.MAX_HEALTH - MagicBolt.DAMAGE) and not is_instance_valid(bolt), "ほかの敵はすり抜け、プレイヤーに当たって、消える (体力 %.0f)" % combat.health)
 	ally.queue_free()
+
+	# 壁のすぐ後ろの魔法使い: 弾は、体の中から放つので、目の前の壁を抜けない (北の壁、z = -8.5〜-7.5)
+	combat.revive()
+	player.global_position = Vector3(0.0, 0.05, -3.0)
+	var walled := SkeletonMage.new()
+	scene.add_child(walled)
+	walled.global_position = Vector3(0.0, 0.05, -8.95)  # 壁の北側に、くっついて立つ (プレイヤーから 6 m)
+	walled.spawn_position = walled.global_position
+	var walled_cast: bool = await _until(func() -> bool: return walled.casts > 0, 3.0)
+	await create_timer(1.0).timeout
+	check(walled_cast and is_equal_approx(combat.health, PlayerCombat.MAX_HEALTH), "壁のすぐ後ろから放った弾は、壁を抜けない (放った %d 回、体力 %.0f)" % [walled.casts, combat.health])
+	walled.queue_free()
+	player.global_position = home
+	await _frames(5)
 
 	# 篝火の守り: 弾は、守りの中へ届かない。守りの中のプレイヤーは、狙わない
 	combat.revive()

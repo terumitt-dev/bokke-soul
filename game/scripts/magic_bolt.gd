@@ -84,11 +84,13 @@ func _physics_process(delta: float) -> void:
 			continue
 		if collider is Node and (collider as Node).is_in_group("player") and collider.has_method("take_damage"):
 			if collider.take_damage(damage, caster if is_instance_valid(caster) else self):
+				global_position = found.position
 				hit_target.emit(collider)
 				_vanish()
 				return
 			_passed.append(found.rid)  # 回避の最初の間は、すり抜ける
 			continue
+		global_position = found.position  # 当たった所まで進んで、消える
 		_vanish()  # 壁、地面など
 		return
 	global_position = to

@@ -20,6 +20,7 @@ const CAST_HEIGHT := 1.3  # 弾が出る高さ (m)
 const AIM_HEIGHT := 1.0  # 狙う高さ (プレイヤーの足元から、m)
 
 var last_bolt: MagicBolt  # 最後に放った弾 (テスト用)
+var casts := 0  # 放った回数 (テスト用)
 
 
 func _init() -> void:
@@ -53,7 +54,8 @@ func _chase(to_target: Vector3, distance: float, delta: float) -> void:
 func _strike(target: Node3D) -> void:
 	if target == null or not is_instance_valid(target) or _sheltered(target):
 		return
-	var facing := Basis(Vector3.UP, $Model.rotation.y) * Vector3(0.0, 0.0, -1.0)
-	var from := global_position + Vector3(0.0, CAST_HEIGHT, 0.0) + facing * 0.6
+	# 弾は、体の中 (胸の高さ) から放つ。弾は、そこから当たりを調べるので、体のすぐ前に壁があれば、そこで消える (壁を抜けない)
+	var from := global_position + Vector3(0.0, CAST_HEIGHT, 0.0)
 	var to := target.global_position + Vector3(0.0, AIM_HEIGHT, 0.0)
 	last_bolt = MagicBolt.launch(get_parent(), from, to, self)
+	casts += 1
