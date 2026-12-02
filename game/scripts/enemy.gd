@@ -3,6 +3,8 @@ extends CharacterBody3D
 # 敵 (骸骨)。プレイヤーを見つけたら、近づき、近づいたら剣を振る。倒すと、消える。
 # 的と同じ、take_damage を持つ (グループ "hurtbox")。見た目は、CharacterModel (骸骨のモデルと、剣)。
 # いまは、1 種類の攻撃だけ。見つける範囲は、距離だけ (壁越しでも見つける。視線の判定は、あとで足す)
+# 篝火の守り (Bonfire.SAFE_RADIUS) の中へは入らない。守りの中のプレイヤーは、追わず、攻撃も当たらない。
+# 追うのをやめたら、最初の場所へ歩いて戻る
 
 signal damaged(amount: float)
 signal defeated
@@ -25,10 +27,11 @@ const ATTACK_COOLDOWN := 1.0  # 振り終わってから、次に振るまで (�
 const STAGGER_TIME := 0.5  # ひるむ時間 (秒)
 const KNOCKBACK := 3.0  # 当てられた時に、押される速さ (m/s)
 const VANISH_SECONDS := 1.2  # 倒れてから、消えるまで (秒)
+const HOME_STOP := 0.5  # 戻る場所に、これより近ければ、戻り終えた (m)
 
 var health := MAX_HEALTH
 var state := State.IDLE
-var spawn_position := Vector3.ZERO  # 最初にいた場所 (見失ったら、ここへ戻る。復活の場所)
+var spawn_position := Vector3.ZERO  # 最初にいた場所 (追うのをやめたら、ここへ歩いて戻る。立て直しの場所)
 
 var character: CharacterModel
 var _target: Node3D
@@ -87,12 +90,12 @@ func _physics_process(delta: float) -> void:
 		distance = to_target.length()
 	match state:
 		State.IDLE:
-			_stop(delta)
-			character.play_state("idle")
-			if target_alive and distance < DETECT_RANGE:
+			if target_alive and distance < DETECT_RANGE and not _sheltered(target):
 				state = State.CHASE
+			else:
+				_go_home(delta)
 		State.CHASE:
-			if not target_alive or distance > LOSE_RANGE:
+			if not target_alive or distance > LOSE_RANGE or _sheltered(target):
 				state = State.IDLE
 			elif distance <= ATTACK_RANGE * 0.9 and _cooldown <= 0.0:
 				_start_attack(to_target)
@@ -117,7 +120,38 @@ func _physics_process(delta: float) -> void:
 			_timer += delta
 			if _timer >= STAGGER_TIME:
 				state = State.CHASE
+	_keep_out_of_bonfires(delta)
 	move_and_slide()
+
+
+# 篝火の守りの中にいるか (守りの中のプレイヤーは、追わない、当たらない)
+func _sheltered(target: Node3D) -> bool:
+	return Bonfire.shelters(get_tree().get_nodes_in_group("bonfire"), target.global_position)
+
+
+# 最初の場所へ、歩いて戻る。着いたら、止まって、待つ
+func _go_home(delta: float) -> void:
+	var home := spawn_position - global_position
+	home.y = 0.0
+	if home.length() <= HOME_STOP:
+		_stop(delta)
+		character.play_state("idle")
+		return
+	_face(home, delta)
+	var move := home.normalized() * SPEED
+	velocity.x = move.x
+	velocity.z = move.z
+	character.play_state("run")
+
+
+# このフレームの動きで、篝火の守りへ入るなら、水平に止まる (守りの縁で、待つ)
+func _keep_out_of_bonfires(delta: float) -> void:
+	var step := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if step.length() < 0.0001:
+		return
+	if Bonfire.blocks_step(get_tree().get_nodes_in_group("bonfire"), global_position, global_position + step):
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 
 # ダメージを受ける。倒れている間は、受けない (false)。体力がなくなると、倒れて、消える。当てられたら、ひるんで、押される
@@ -168,8 +202,8 @@ func _start_attack(to_target: Vector3) -> void:
 
 # 振る: 近く (少し余裕のある範囲) の、前にいるプレイヤーに、ダメージを与える。回避の最初の間は、受けられない
 func _strike(target: Node3D) -> void:
-	if target == null or not target.has_method("take_damage"):
-		return
+	if target == null or not target.has_method("take_damage") or _sheltered(target):
+		return  # 篝火の守りの中には、当たらない
 	var offset := target.global_position - global_position
 	var flat := Vector3(offset.x, 0.0, offset.z)
 	var facing := Basis(Vector3.UP, $Model.rotation.y) * Vector3(0.0, 0.0, -1.0)

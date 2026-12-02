@@ -1,7 +1,8 @@
 extends SceneTree
 
 # 実行: godot --headless --path game --script res://tests/placements_test.gd
-# 配置の仕組みを確かめる: データの読み込み (使えないものは飛ばす)、測量座標 → ゲームの座標、地面の高さ、置いたノード、リポジトリの配置データ
+# 配置の仕組みを確かめる: データの読み込み (使えないものは飛ばす)、測量座標 → ゲームの座標、地面の高さ、置いたノード、リポジトリの配置データ、
+# 出る条件 (近さ trigger_radius、夜だけ night_only)、篝火の守り
 
 var failures: Array[String] = []
 var directory := ProjectSettings.globalize_path("user://placements_test")
@@ -129,6 +130,51 @@ func _initialize() -> void:
 			check(at.is_equal_approx(Vector2(3.5, -1.0)), "的は、篝火の東へ 3.5 m、北へ 1 m: %s" % [at])
 		else:
 			check(at.is_equal_approx(Vector2(-7.0, -9.0)), "骸骨は、篝火の西へ 7 m、北へ 9 m: %s" % [at])
+			check(at.length() > Bonfire.SAFE_RADIUS, "骸骨は、篝火の守り (%.0f m) の外にいる (%.1f m)" % [Bonfire.SAFE_RADIUS, at.length()])
+			check(is_equal_approx(item.trigger_radius, 20.0) and not item.night_only, "骸骨は、20 m まで近づくと現れる。昼も夜もいる")
+
+	# 出る条件を読む: 省略すると、いつもいる (trigger_radius 0、night_only でない)。形が違えば、飛ばす
+	_write("w3.json", _doc([
+		{"id": "near", "type": "skeleton", "east": 1.0, "north": 2.0, "trigger_radius": 12, "night_only": true},
+		{"id": "plain", "type": "skeleton", "east": 1.0, "north": 2.0},
+		{"id": "negative", "type": "skeleton", "east": 1.0, "north": 2.0, "trigger_radius": -1.0},
+		{"id": "text-radius", "type": "skeleton", "east": 1.0, "north": 2.0, "trigger_radius": "12"},
+		{"id": "text-night", "type": "skeleton", "east": 1.0, "north": 2.0, "night_only": "yes"},
+	], "w3"))
+	var conditions := Placements.load_for("w3", directory)
+	check(conditions.map(func(i: Dictionary) -> String: return i.id) == ["near", "plain"], "出る条件の形が違う項目 (負の距離、文字の距離、文字の夜) は、飛ばす: %s" % [conditions.map(func(i: Dictionary) -> String: return i.id)])
+	if conditions.size() == 2:
+		check(is_equal_approx(conditions[0].trigger_radius, 12.0) and conditions[0].night_only == true, "trigger_radius (整数も、数として) と night_only を読む")
+		check(is_zero_approx(conditions[1].trigger_radius) and conditions[1].night_only == false, "省略すると、いつもいる (距離 0、夜だけではない)")
+
+	# 現れる・消える: 近さは水平の距離。消えるのは、trigger_radius + DESPAWN_MARGIN より遠くへ離れた時
+	var spot := Vector3.ZERO
+	var near_item := {"trigger_radius": 12.0, "night_only": false}
+	check(Placements.wants(near_item, spot, Vector3(11.0, 5.0, 0.0), false) and not Placements.wants(near_item, spot, Vector3(13.0, 0.0, 0.0), false), "近づくと現れる: 12 m の中で現れ、外では現れない (高さは見ない)")
+	var leave_at := 12.0 + Placements.DESPAWN_MARGIN
+	check(not Placements.should_leave(near_item, spot, Vector3(leave_at - 1.0, 0.0, 0.0), false) and Placements.should_leave(near_item, spot, Vector3(leave_at + 1.0, 0.0, 0.0), false), "離れて消えるのは、%.0f m より遠くへ行った時 (境目で、出たり消えたりしない)" % leave_at)
+	var night_item := {"trigger_radius": 0.0, "night_only": true}
+	check(Placements.wants(night_item, spot, Vector3(500.0, 0.0, 0.0), true) and not Placements.wants(night_item, spot, Vector3.ZERO, false), "夜だけの敵は、夜なら遠くでも現れ、昼は、すぐ近くでも現れない")
+	check(Placements.should_leave(night_item, spot, Vector3.ZERO, false) and not Placements.should_leave(night_item, spot, Vector3.ZERO, true), "夜だけの敵は、朝になると消える")
+	var both := {"trigger_radius": 12.0, "night_only": true}
+	check(Placements.wants(both, spot, Vector3(5.0, 0.0, 0.0), true) and not Placements.wants(both, spot, Vector3(5.0, 0.0, 0.0), false) and not Placements.wants(both, spot, Vector3(20.0, 0.0, 0.0), true), "近さと夜を、合わせられる (夜に、近づいた時だけ)")
+	var always := {"trigger_radius": 0.0, "night_only": false}
+	check(Placements.wants(always, spot, Vector3(1000.0, 0.0, 0.0), false) and not Placements.should_leave(always, spot, Vector3(1000.0, 0.0, 0.0), false), "条件のない項目は、いつもいる (遠くても、昼でも)")
+	check(Placements.TYPES.skeleton.get("hostile", false) and not Placements.TYPES.dummy.get("hostile", false), "骸骨は敵 (篝火の守りの中に置かない)。的は敵ではない (篝火の近くにも置ける)")
+	var spot_at := Placements.position_of({"east": 1020.0, "north": 2010.0}, origin, Vector3(100.0, 0.0, -200.0))
+	check(spot_at.is_equal_approx(Vector3(120.0, 0.0, -210.0)), "置く場所 (水平) は、タイルの座標に、タイルの位置を足したもの: %s" % [spot_at])
+
+	# 篝火の守り: 半径 SAFE_RADIUS の中。外から中へは入れない。中から外へ出るのは、止めない
+	var fire_node := Node3D.new()
+	parent.add_child(fire_node)
+	fire_node.global_position = Vector3(50.0, 3.0, 50.0)
+	var fires := [fire_node]
+	var edge := 50.0 + Bonfire.SAFE_RADIUS
+	check(Bonfire.shelters(fires, Vector3(edge - 0.1, 0.0, 50.0)) and not Bonfire.shelters(fires, Vector3(edge + 0.1, 0.0, 50.0)), "篝火の守りは、半径 %.0f m (高さは見ない)" % Bonfire.SAFE_RADIUS)
+	check(Bonfire.blocks_step(fires, Vector3(edge + 0.05, 0.0, 50.0), Vector3(edge - 0.05, 0.0, 50.0)), "守りの外から、中へは、入れない")
+	check(not Bonfire.blocks_step(fires, Vector3(edge + 2.0, 0.0, 50.0), Vector3(edge + 1.0, 0.0, 50.0)), "守りの外で、篝火へ近づくのは、止めない")
+	check(not Bonfire.blocks_step(fires, Vector3(55.0, 0.0, 50.0), Vector3(55.1, 0.0, 50.0)), "守りの中から、外へ向かうのは、止めない")
+	check(not Bonfire.shelters([null], Vector3.ZERO) and not Bonfire.shelters([], Vector3.ZERO), "篝火がなければ、守りはない")
 
 	parent.queue_free()
 	await process_frame

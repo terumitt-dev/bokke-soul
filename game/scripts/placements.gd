@@ -4,15 +4,22 @@ extends RefCounted
 #   {"version": 1, "world_id": "...", "items": [{"id": "skeleton-1", "type": "skeleton", "east": 42525.7, "north": -129068.3}, ...]}
 # 場所は、測量座標 (東、北) で持つ。高さは、地面から、ゲームの中で求める (世界を作り直して、原点や格子が変わっても、同じ場所を指す)。
 # 種類 (type) は TYPES に登録したものだけ。種類を足す時は、ここに足す
+# 出る条件 (どれも省略できる。省略すると、いつもいる):
+#   "trigger_radius": 12.0  … プレイヤーが、置く場所からこの距離 (m、水平) の中に来たら現れる。離れると (+ DESPAWN_MARGIN)、戦っていない時に消える
+#   "night_only": true      … 夜 (太陽が地平線の下、18 時〜6 時) だけ現れる。朝になると、戦っていない時に消える
+# 敵 (hostile) は、篝火の守り (Bonfire.SAFE_RADIUS) の中には置かない (置く場所が守りの中なら、警告を出して、飛ばす)
 
 const VERSION := 1
 const DEFAULT_DIRECTORY := "res://placements"
 # id に使える文字 (ノードの名前になる。同じ世界の中で、重ならない)
 static var ID_PATTERN := RegEx.create_from_string("^[A-Za-z0-9_-]{1,48}\\z")
 
-# 種類 → {"create": ノードを作る関数, "lift": 地面からの持ち上げ (m), "respawn": 倒したあと、休むと現れ直すか (省略は、いいえ)}
+const DESPAWN_MARGIN := 10.0  # trigger_radius より、これだけ遠くへ離れたら、消える (出る・消えるを、境目で繰り返さない)
+
+# 種類 → {"create": ノードを作る関数, "lift": 地面からの持ち上げ (m), "respawn": 倒したあと、休むと現れ直すか (省略は、いいえ),
+#        "hostile": 敵か (篝火の守りの中には置かない。省略は、いいえ)}
 static var TYPES := {
-	"skeleton": {"create": func() -> Node3D: return Enemy.new(), "lift": 0.05, "respawn": true},  # 倒しても、休むと、また現れる
+	"skeleton": {"create": func() -> Node3D: return Enemy.new(), "lift": 0.05, "respawn": true, "hostile": true},  # 倒しても、休むと、また現れる
 	"dummy": {"create": func() -> Node3D: return TrainingDummy.new(), "lift": 0.0},
 }
 
@@ -60,7 +67,39 @@ static func _validated(raw: Variant, seen: Dictionary) -> Dictionary:
 	for value: Variant in [east, north]:
 		if not (value is float or value is int) or is_nan(float(value)) or is_inf(float(value)):
 			return {}
-	return {"id": id, "type": type, "east": float(east), "north": float(north)}
+	var radius: Variant = raw.get("trigger_radius", 0.0)  # 0 は、いつもいる
+	if not (radius is float or radius is int) or not is_finite(float(radius)) or float(radius) < 0.0:
+		return {}
+	var night_only: Variant = raw.get("night_only", false)
+	if not (night_only is bool):
+		return {}
+	return {"id": id, "type": type, "east": float(east), "north": float(north), "trigger_radius": float(radius), "night_only": night_only}
+
+
+# 置く場所 (世界の中の、水平の位置。高さは 0)。origin はタイルの測量座標での原点、offset はタイルの位置
+static func position_of(item: Dictionary, origin: Vector3, offset: Vector3) -> Vector3:
+	var local := local_xz(item, origin)
+	return Vector3(local.x + offset.x, 0.0, local.y + offset.z)
+
+
+# いま、現れてよいか。trigger_radius があれば、プレイヤーがその中にいる時。night_only なら、夜の時。at は置く場所 (position_of)
+static func wants(item: Dictionary, at: Vector3, player_position: Vector3, night: bool) -> bool:
+	if item.get("night_only", false) and not night:
+		return false
+	var radius: float = item.get("trigger_radius", 0.0)
+	return radius <= 0.0 or _flat_distance(at, player_position) <= radius
+
+
+# 消えてよいか (現れる条件から、はっきり外れた)。近さは、DESPAWN_MARGIN だけ余裕を持たせる (境目で、出たり消えたりしない)
+static func should_leave(item: Dictionary, at: Vector3, player_position: Vector3, night: bool) -> bool:
+	if item.get("night_only", false) and not night:
+		return true
+	var radius: float = item.get("trigger_radius", 0.0)
+	return radius > 0.0 and _flat_distance(at, player_position) > radius + DESPAWN_MARGIN
+
+
+static func _flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
 # 測量座標 (東、北) → そのタイルの座標 (x = 東、z = 南。北は -z)。origin はタイルの測量座標での原点 (東、北、標高)
@@ -81,9 +120,9 @@ static func place(items: Array[Dictionary], origin: Vector3, offset: Vector3, me
 
 # 1 つの項目を置く。置けなければ null
 static func spawn(item: Dictionary, origin: Vector3, offset: Vector3, meshes: Array, parent: Node) -> Node3D:
-	var local := local_xz(item, origin)
-	var x := local.x + offset.x
-	var z := local.y + offset.z
+	var at := position_of(item, origin, offset)
+	var x := at.x
+	var z := at.z
 	var heights := WorldLoader.surface_heights(meshes, x, z)
 	if heights.is_empty():
 		push_warning("地面のない場所の配置を飛ばしました: " + item.id)
