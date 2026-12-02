@@ -148,6 +148,7 @@ func _initialize() -> void:
 	var back := Placements.load_for("saved", directory)
 	check(back.size() == 2 and back[0].id == "a" and is_equal_approx(back[0].east, 1.23) and is_equal_approx(back[0].north, -5.68) and back[0].night_only and back[0].trigger_radius == 12.0 and back[1].yaw_deg == 0.0, "書いたものを読み直すと、同じ (東西南北は、1 cm の丸め)")
 	check(Placements.save("", original, directory) != OK, "world_id が空なら、保存しない")
+	check(Placements.save("../escape", original, directory) != OK and Placements.save("a/b", original, directory) != OK and not FileAccess.file_exists(directory + "/../escape.json"), "world_id に / や .. が入っていれば、保存しない (別の場所へ書かない)")
 	check(not FileAccess.file_exists(directory + "/saved.json.tmp"), "一時ファイルは、残らない")
 
 	# リポジトリの配置データ: 篝火 (08OF3006) からの位置が、決めた通り (的は東へ 3.5 m、北へ 1 m。骸骨は西へ 7 m、北へ 9 m。魔法使いは西へ 9.5 m、北へ 11 m)

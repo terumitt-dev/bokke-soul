@@ -187,6 +187,18 @@ func _place_objects(tile: Dictionary) -> void:
 	tile["defeated"] = {}  # 倒した敵の id。休む・復活するまで、近づいても、夜でも、現れない
 	tile["skipped"] = {}  # 置けない項目の id (地面がない、篝火の守りの中)。もう試さない
 	_update_tile_placements(tile, is_night())
+	if editing:
+		_edit_show_tile(tile)  # 編集中に読み込み終わったタイルも、全部出して、止める
+
+
+# 編集中のタイル: 出る条件に関係なく、全ての項目を出し、止める
+func _edit_show_tile(tile: Dictionary) -> void:
+	for item: Dictionary in tile.items:
+		if not is_instance_valid(tile.placed.get(item.id)):
+			edit_refresh(tile, item)
+		var node: Variant = tile.placed.get(item.id)
+		if is_instance_valid(node):
+			(node as Node).process_mode = Node.PROCESS_MODE_DISABLED
 
 
 # 出る条件に合わせて、置く・片付ける (PLACEMENT_INTERVAL ごと)。片付けるのは、戦っていない時だけ
@@ -223,10 +235,14 @@ func _update_tile_placements(tile: Dictionary, night: bool) -> void:
 			tile.skipped[item.id] = true  # 地面がない (Placements.spawn が、知らせた)
 			continue
 		tile.placed[item.id] = spawned
-		if spawned is Enemy:
-			var defeated: Dictionary = tile.defeated
-			var id: String = item.id
-			(spawned as Enemy).defeated.connect(func() -> void: defeated[id] = true)
+		_track_defeat(tile, item.id, spawned)
+
+
+# 敵を倒したら、その id を記録する (休む・復活するまで、現れ直さない)。置いた経路 (条件、編集) に関係なく、全ての敵に付ける
+func _track_defeat(tile: Dictionary, id: String, node: Node) -> void:
+	if node is Enemy:
+		var defeated: Dictionary = tile.defeated
+		(node as Enemy).defeated.connect(func() -> void: defeated[id] = true)
 
 
 # 片付けてよいか: 敵は、待っている (IDLE) 時だけ。戦っている途中、倒れている途中には、消さない。ほかのものは、いつでも
@@ -246,12 +262,8 @@ func _discard(node: Node) -> void:
 func edit_begin() -> void:
 	editing = true
 	for tile in _tiles:
-		if not tile.has("items"):
-			continue
-		for item: Dictionary in tile.items:
-			if not is_instance_valid(tile.placed.get(item.id)):
-				edit_refresh(tile, item)
-	_freeze_placed(true)
+		if tile.has("items"):
+			_edit_show_tile(tile)
 
 
 # 編集を終える: 動けるようにして、出る条件に戻す (条件に合わないものは、戦っていなければ、次の確認で片付く)
@@ -274,6 +286,7 @@ func edit_refresh(tile: Dictionary, item: Dictionary) -> bool:
 		return false
 	tile.placed[item.id] = node
 	node.process_mode = Node.PROCESS_MODE_DISABLED if editing else Node.PROCESS_MODE_INHERIT
+	_track_defeat(tile, item.id, node)
 	return true
 
 

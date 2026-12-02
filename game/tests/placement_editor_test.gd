@@ -216,6 +216,23 @@ func _initialize() -> void:
 	player._unhandled_input(_action("attack"))
 	check(player.combat.is_busy(), "終わると、また、攻撃できる")
 
+	# 編集で置いた敵を、編集を終えてから倒すと、休むまで、現れ直さない (倒した記録が付く)
+	kept.take_damage(1000.0, player)
+	await create_timer(2.4).timeout
+	world._update_placements()
+	await _frames(3)
+	check(_placed(scene, "skeleton-2") == null and tile.defeated.has("skeleton-2"), "編集で置いた敵も、倒すと記録され、休むまで、現れ直さない")
+
+	# 編集中に、タイルが読み込み終わった時 (_place_objects) も、全部出して、止める
+	editor.set_active(true)
+	for each in tile.items:
+		world.edit_remove(tile, each.id)
+	world._place_objects(tile)
+	var all_shown: bool = tile.items.all(func(i: Dictionary) -> bool: return is_instance_valid(tile.placed.get(i.id)))
+	var all_frozen: bool = tile.placed.values().all(func(n: Node) -> bool: return n.process_mode == Node.PROCESS_MODE_DISABLED)
+	check(all_shown and all_frozen and tile.placed.size() == tile.items.size(), "編集中に読み込み終わったタイルも、全ての項目が出て、止まる (%d / %d)" % [tile.placed.size(), tile.items.size()])
+	editor.set_active(false)
+
 	scene.queue_free()
 	await process_frame
 	quit(1 if failures.size() > 0 else 0)

@@ -168,8 +168,8 @@ static func survey_of(local: Vector2, origin: Vector3) -> Vector2:
 # 配置の項目を、ファイルに書く (空の値は書かない)。一時ファイルに書いてから置き換えるので、途中で止まっても、前のファイルは壊れない。
 # 書けたら OK。directory は、res://placements など (開発用。書き出したゲームの中では、書けない)
 static func save(world_id: String, items: Array[Dictionary], directory: String = DEFAULT_DIRECTORY) -> Error:
-	if world_id.is_empty():
-		return ERR_INVALID_PARAMETER
+	if WorldLoader.WORLD_ID_PATTERN.search(world_id) == null:
+		return ERR_INVALID_PARAMETER  # ファイル名になるので、使える文字だけ (/ や .. の入ったパスにしない)
 	var list: Array = []
 	for item in items:
 		var entry := {"id": item.id, "type": item.type, "east": snappedf(item.east, 0.01), "north": snappedf(item.north, 0.01)}
