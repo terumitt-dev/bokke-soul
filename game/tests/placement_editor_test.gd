@@ -111,6 +111,17 @@ func _initialize() -> void:
 	check(editor != null and not editor.active and not player.edit_mode and not world.editing, "デバッグビルドでは、エディタがあり、始めは、編集していない")
 	check(_placed(scene, "skeleton-1") == null and _placed(scene, "night-1") == null, "(準備) 編集の前は、出る条件のとおり: 遠い敵 (近づくと現れる) と、夜だけの敵 (昼) は、いない")
 
+	# 攻撃の途中で始めると、その攻撃と、続けて攻撃する予約は、中断される (止まった敵に、当たらない)
+	var attacks := [0]
+	player.combat.attacked.connect(func(_index: int) -> void: attacks[0] += 1)
+	check(player.combat.try_attack() and player.combat.try_attack() and player.combat.is_busy(), "(準備) 攻撃を始め、続けて攻撃する予約も入れた")
+	editor.set_active(true)
+	check(not player.combat.is_busy(), "攻撃の途中で編集を始めると、その攻撃は、中断される")
+	await create_timer(1.2).timeout
+	check(attacks[0] == 1 and not player.combat.is_busy(), "続けて攻撃する予約も、中断される (攻撃は、始めの 1 回だけ)")
+	editor.set_active(false)
+	await create_timer(0.3).timeout
+
 	# 始める: 出る条件に関係なく、全部出る。止まる。主人公は、戦わない
 	editor.set_active(true)
 	var far := _placed(scene, "skeleton-1")

@@ -80,6 +80,16 @@ func revive() -> void:
 	changed.emit()
 
 
+# 進行中の動作 (攻撃、回避) と、続けて攻撃する予約を、中断する。体力とスタミナは、そのまま (配置の編集に入る時など)
+func cancel_action() -> void:
+	_action = ""
+	_queued = false
+	_combo_left = 0.0
+	dodge_velocity = Vector2.ZERO
+	_end_roll()
+	_character.end_action()
+
+
 func is_invulnerable() -> bool:
 	return _invulnerable_left > 0.0
 

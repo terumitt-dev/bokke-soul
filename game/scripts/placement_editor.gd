@@ -96,6 +96,8 @@ func set_active(on: bool) -> void:
 		return
 	active = on
 	_player.edit_mode = on
+	if on:
+		_player.combat.cancel_action()  # 始めていた攻撃と、続けて攻撃する予約は、やめる (止まった敵に、当たらないように)
 	_show(on)
 	if on:
 		_world.edit_begin()
