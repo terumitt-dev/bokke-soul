@@ -91,6 +91,9 @@ func _show(visible_now: bool) -> void:
 func set_active(on: bool) -> void:
 	if on == active:
 		return
+	if on and _world.is_travel_menu_open():
+		_world.notify("移動の一覧を閉じてから、編集を始めてください")  # 開いたまま編集すると、行き先を決めた時に、編集が失われる
+		return
 	active = on
 	_player.edit_mode = on
 	_show(on)

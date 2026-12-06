@@ -114,6 +114,8 @@ func _initialize() -> void:
 	check(world._menu != null and world._menu.is_open() and player.input_blocked, "移動の操作で、一覧が開く。そのあいだ、プレイヤーの操作は止まる")
 	check(world._menu_destinations.size() == 1 and world._menu_destinations[0].label == "外の地の篝火", "行き先は、火を灯した X だけ (B は、まだ灯っていない): %s" % [world._menu_destinations.map(func(d: Dictionary) -> String: return d.label)])
 	check(world._menu.buttons.size() == 2, "一覧には、行き先と、「やめる」が並ぶ")
+	world.editor.set_active(true)
+	check(not world.editor.active and not world.editing and not player.edit_mode and world._menu.is_open(), "移動の一覧を開いている間は、配置の編集を始められない (行き先を決めた時に、編集が失われるため)")
 	player.velocity = Vector3(5.0, 0.0, 5.0)
 	for i in 5:
 		await physics_frame

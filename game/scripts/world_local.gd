@@ -607,6 +607,11 @@ func _physics_process(delta: float) -> void:
 	_travel(direction)
 
 
+# 篝火の移動の一覧を開いているか (開いている間は、配置の編集を始められない)
+func is_travel_menu_open() -> bool:
+	return is_instance_valid(_menu) and _menu.is_open()
+
+
 # 配置を編集している間、または、変えた配置を保存していない間は、場面を切り替えない (切り替えると、編集が、警告なく失われる)
 func _edit_blocks_travel() -> bool:
 	if editor == null or not (editing or editor.has_unsaved()):
@@ -701,8 +706,8 @@ func _close_travel_menu() -> void:
 func _on_travel_chosen(index: int) -> void:
 	player.input_blocked = false
 	_menu = null
-	if player.dead:
-		return
+	if player.dead or _edit_blocks_travel():
+		return  # 倒れている間と、配置の編集中・未保存の間は、移らない (編集が、警告なく失われる)
 	if index >= 0 and index < _menu_destinations.size():
 		_go_to(_menu_destinations[index])
 
