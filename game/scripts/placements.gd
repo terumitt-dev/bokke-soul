@@ -4,6 +4,8 @@ extends RefCounted
 #   {"version": 1, "world_id": "...", "items": [{"id": "skeleton-1", "type": "skeleton", "east": 42525.7, "north": -129068.3}, ...]}
 # 場所は、測量座標 (東、北) で持つ。高さは、地面から、ゲームの中で求める (世界を作り直して、原点や格子が変わっても、同じ場所を指す)。
 # 種類 (type) は TYPES に登録したものだけ。種類を足す時は、ここに足す
+# 向き (省略できる。省略は 0):
+#   "yaw_deg": 90.0         … 置いた時に、向いている方角 (度)。北が 0、東が 90、南が 180、西が 270 (真上から見て、時計回り)
 # 出る条件 (どれも省略できる。省略すると、いつもいる):
 #   "trigger_radius": 12.0  … プレイヤーが、置く場所からこの距離 (m、水平) の中に来たら現れる。離れると (+ DESPAWN_MARGIN)、戦っていない時に消える
 #   "night_only": true      … 夜 (太陽が地平線の下、18 時〜6 時) だけ現れる。朝になると、戦っていない時に消える
@@ -13,6 +15,9 @@ const VERSION := 1
 const DEFAULT_DIRECTORY := "res://placements"
 # id に使える文字 (ノードの名前になる。同じ世界の中で、重ならない)
 static var ID_PATTERN := RegEx.create_from_string("^[A-Za-z0-9_-]{1,48}\\z")
+
+# テスト用: true の間は、保存が、途中までしか書けない (容量不足などの再現)
+static var fail_writes := false
 
 const DESPAWN_MARGIN := 10.0  # trigger_radius より、これだけ遠くへ離れたら、消える (出る・消えるを、境目で繰り返さない)
 
@@ -74,7 +79,13 @@ static func _validated(raw: Variant, seen: Dictionary) -> Dictionary:
 	var night_only: Variant = raw.get("night_only", false)
 	if not (night_only is bool):
 		return {}
-	return {"id": id, "type": type, "east": float(east), "north": float(north), "trigger_radius": float(radius), "night_only": night_only}
+	var yaw: Variant = raw.get("yaw_deg", 0.0)
+	if not (yaw is float or yaw is int) or not is_finite(float(yaw)):
+		return {}
+	return {
+		"id": id, "type": type, "east": float(east), "north": float(north), "trigger_radius": float(radius), "night_only": night_only,
+		"yaw_deg": fposmod(float(yaw), 360.0),
+	}
 
 
 # 置く場所 (世界の中の、水平の位置。高さは 0)。origin はタイルの測量座標での原点、offset はタイルの位置
@@ -138,4 +149,70 @@ static func spawn(item: Dictionary, origin: Vector3, offset: Vector3, meshes: Ar
 	if "spawn_position" in node:
 		node.set("spawn_position", node.global_position)
 	node.set_meta("placement_id", item.id)
+	apply_yaw(node, item.get("yaw_deg", 0.0))
 	return node
+
+
+# 置いたノードを、方角 (度。北が 0、東が 90、真上から見て時計回り) へ向ける。敵は、体 (Model) だけを回す (本体は、動く向きと関係ない)
+static func apply_yaw(node: Node3D, yaw_deg: float) -> void:
+	var angle := -deg_to_rad(yaw_deg)  # Godot の回転は、真上から見て反時計回りが正。北 (-z) を 0 とする
+	var model := node.get_node_or_null("Model")
+	if model is Node3D:
+		(model as Node3D).rotation.y = angle
+	else:
+		node.rotation.y = angle
+
+
+# そのタイルの座標 (x = 東、z = 南) → 測量座標 (東、北)。local_xz の逆
+static func survey_of(local: Vector2, origin: Vector3) -> Vector2:
+	return Vector2(local.x + origin.x, origin.y - local.y)
+
+
+# 配置の項目を、ファイルに書く (空の値は書かない)。一時ファイルに書いてから置き換えるので、途中で止まっても、前のファイルは壊れない。
+# 書けたら OK。directory は、res://placements など (開発用。書き出したゲームの中では、書けない)
+static func save(world_id: String, items: Array[Dictionary], directory: String = DEFAULT_DIRECTORY) -> Error:
+	if WorldLoader.WORLD_ID_PATTERN.search(world_id) == null:
+		return ERR_INVALID_PARAMETER  # ファイル名になるので、使える文字だけ (/ や .. の入ったパスにしない)
+	var list: Array = []
+	for item in items:
+		var entry := {"id": item.id, "type": item.type, "east": snappedf(item.east, 0.01), "north": snappedf(item.north, 0.01)}
+		if not is_zero_approx(item.get("yaw_deg", 0.0)):
+			entry["yaw_deg"] = snappedf(item.yaw_deg, 0.1)
+		if item.get("trigger_radius", 0.0) > 0.0:
+			entry["trigger_radius"] = item.trigger_radius
+		if item.get("night_only", false):
+			entry["night_only"] = true
+		list.append(entry)
+	var text := JSON.stringify({"version": VERSION, "world_id": world_id, "items": list}, "  ", false) + "\n"
+	DirAccess.make_dir_recursive_absolute(directory)
+	var path := "%s/%s.json" % [directory, world_id]
+	var temporary := path + ".tmp"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	var written := false
+	if fail_writes:
+		file.store_string(text.substr(0, text.length() / 2))  # 途中までしか書けなかった、を再現する
+	else:
+		written = file.store_string(text)
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if not written or error != OK:
+		DirAccess.remove_absolute(temporary)  # 書き切れていない一時ファイルは、捨てる。前のファイルは、そのまま残す
+		return error if error != OK else ERR_FILE_CANT_WRITE
+	var renamed := DirAccess.rename_absolute(temporary, path)
+	if renamed != OK:
+		DirAccess.remove_absolute(temporary)
+	return renamed
+
+
+# まだ使われていない id ("<種類>-<番号>")
+static func next_id(type: String, items: Array[Dictionary]) -> String:
+	var used := {}
+	for item in items:
+		used[item.id] = true
+	var number := 1
+	while used.has("%s-%d" % [type, number]):
+		number += 1
+	return "%s-%d" % [type, number]

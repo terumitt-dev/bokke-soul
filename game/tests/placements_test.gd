@@ -118,6 +118,39 @@ func _initialize() -> void:
 	var layered := Placements.place([{"id": "top", "type": "dummy", "east": 1020.0, "north": 2010.0}], origin, Vector3.ZERO, [lower, upper], parent)
 	check(layered.has("top") and absf((layered["top"] as Node3D).global_position.y - 7.0) < 0.01, "地面が重なる所は、いちばん上 (2.0 と 7.0 の、7.0) に置く")
 
+	# 向き (yaw_deg): 省略は 0。360 で一周。数でなければ、その項目を飛ばす
+	_write("yaw.json", _doc([
+		{"id": "none", "type": "dummy", "east": 1.0, "north": 2.0},
+		{"id": "wrap", "type": "dummy", "east": 1.0, "north": 2.0, "yaw_deg": 450},
+		{"id": "neg", "type": "dummy", "east": 1.0, "north": 2.0, "yaw_deg": -90.0},
+		{"id": "bad", "type": "dummy", "east": 1.0, "north": 2.0, "yaw_deg": "東"},
+	], "yaw"))
+	var yaws := Placements.load_for("yaw", directory)
+	check(yaws.size() == 3 and yaws[0].yaw_deg == 0.0 and is_equal_approx(yaws[1].yaw_deg, 90.0) and is_equal_approx(yaws[2].yaw_deg, 270.0), "向き: 省略は 0、450° は 90°、-90° は 270°、数でなければ飛ばす")
+	var faced := Node3D.new()
+	Placements.apply_yaw(faced, 90.0)
+	check(is_equal_approx(faced.rotation.y, -PI / 2.0), "向き: 東 (90°) は、Godot の回転で -90° (真上から見て時計回り)")
+	var north_facing := Basis(Vector3.UP, faced.rotation.y) * Vector3(0.0, 0.0, -1.0)
+	check(north_facing.is_equal_approx(Vector3(1.0, 0.0, 0.0)), "向き: 東を向くと、前が +x (東) になる")
+	faced.free()
+
+	# 測量座標 ↔ タイルの座標、id、保存 (読み直すと、同じ)
+	var survey := Placements.survey_of(Placements.local_xz({"east": 1234.5, "north": 2345.25}, origin), origin)
+	check(survey.is_equal_approx(Vector2(1234.5, 2345.25)), "survey_of は、local_xz の逆: %s" % [survey])
+	check(Placements.next_id("dummy", [{"id": "dummy-1"}, {"id": "dummy-3"}] as Array[Dictionary]) == "dummy-2", "次の id は、使っていない、いちばん小さい番号")
+	var original: Array[Dictionary] = [
+		{"id": "a", "type": "skeleton", "east": 1.234, "north": -5.678, "yaw_deg": 45.0, "trigger_radius": 12.0, "night_only": true},
+		{"id": "b", "type": "dummy", "east": 3.0, "north": 4.0, "yaw_deg": 0.0, "trigger_radius": 0.0, "night_only": false},
+	]
+	check(Placements.save("saved", original, directory) == OK, "保存できる")
+	var text := FileAccess.get_file_as_string(directory + "/saved.json")
+	check(not text.contains("night_only\": false") and not text.contains("trigger_radius\": 0") and text.contains("\"yaw_deg\": 45"), "空の値 (向き 0、距離 0、夜だけでない) は、書かない")
+	var back := Placements.load_for("saved", directory)
+	check(back.size() == 2 and back[0].id == "a" and is_equal_approx(back[0].east, 1.23) and is_equal_approx(back[0].north, -5.68) and back[0].night_only and back[0].trigger_radius == 12.0 and back[1].yaw_deg == 0.0, "書いたものを読み直すと、同じ (東西南北は、1 cm の丸め)")
+	check(Placements.save("", original, directory) != OK, "world_id が空なら、保存しない")
+	check(Placements.save("../escape", original, directory) != OK and Placements.save("a/b", original, directory) != OK and not FileAccess.file_exists(directory + "/../escape.json"), "world_id に / や .. が入っていれば、保存しない (別の場所へ書かない)")
+	check(not FileAccess.file_exists(directory + "/saved.json.tmp"), "一時ファイルは、残らない")
+
 	# リポジトリの配置データ: 篝火 (08OF3006) からの位置が、決めた通り (的は東へ 3.5 m、北へ 1 m。骸骨は西へ 7 m、北へ 9 m。魔法使いは西へ 9.5 m、北へ 11 m)
 	var real := Placements.load_for("08OF3006-3ca2682b")
 	check(real.size() == 3, "リポジトリの配置データ (寒天林道) を読める")
