@@ -16,6 +16,9 @@ const DEFAULT_DIRECTORY := "res://placements"
 # id に使える文字 (ノードの名前になる。同じ世界の中で、重ならない)
 static var ID_PATTERN := RegEx.create_from_string("^[A-Za-z0-9_-]{1,48}\\z")
 
+# テスト用: true の間は、保存が、途中までしか書けない (容量不足などの再現)
+static var fail_writes := false
+
 const DESPAWN_MARGIN := 10.0  # trigger_radius より、これだけ遠くへ離れたら、消える (出る・消えるを、境目で繰り返さない)
 
 # 種類 → {"create": ノードを作る関数, "lift": 地面からの持ち上げ (m), "respawn": 倒したあと、休むと現れ直すか (省略は、いいえ),
@@ -187,9 +190,21 @@ static func save(world_id: String, items: Array[Dictionary], directory: String =
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	file.store_string(text)
+	var written := false
+	if fail_writes:
+		file.store_string(text.substr(0, text.length() / 2))  # 途中までしか書けなかった、を再現する
+	else:
+		written = file.store_string(text)
+	file.flush()
+	var error := file.get_error()
 	file.close()
-	return DirAccess.rename_absolute(temporary, path)
+	if not written or error != OK:
+		DirAccess.remove_absolute(temporary)  # 書き切れていない一時ファイルは、捨てる。前のファイルは、そのまま残す
+		return error if error != OK else ERR_FILE_CANT_WRITE
+	var renamed := DirAccess.rename_absolute(temporary, path)
+	if renamed != OK:
+		DirAccess.remove_absolute(temporary)
+	return renamed
 
 
 # まだ使われていない id ("<種類>-<番号>")

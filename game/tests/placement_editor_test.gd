@@ -196,6 +196,11 @@ func _initialize() -> void:
 	# 保存
 	var path := placements_dir + "/editor-flat.json"
 	var before := FileAccess.get_file_as_string(path)
+	# 書き込みに失敗した (途中までしか書けない) 時は、前のファイルを残し、未保存のままにする
+	Placements.fail_writes = true
+	var failed := editor.save()
+	Placements.fail_writes = false
+	check(failed != OK and editor.dirty.has("editor-flat") and FileAccess.get_file_as_string(path) == before and not FileAccess.file_exists(path + ".tmp"), "書き込みに失敗したら、前のファイルを残し、未保存のままにする (一時ファイルも残さない): %s" % editor.status)
 	check(editor.save() == OK and editor.dirty.is_empty(), "F3 で、保存できる")
 	var saved := Placements.load_for("editor-flat", placements_dir)
 	var ids := saved.map(func(i: Dictionary) -> String: return i.id)

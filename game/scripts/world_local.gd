@@ -611,7 +611,7 @@ func _physics_process(delta: float) -> void:
 func _edit_blocks_travel() -> bool:
 	if editor == null or not (editing or editor.has_unsaved()):
 		return false
-	_notify("配置の編集中、または未保存の変更があるので、ほかのマップへは移れません (F2 で編集に入り、F3 で保存)")
+	_notify("配置の編集中、または未保存の変更があるので、ほかのマップへは移れません (%s)" % ("F3 で保存して、F2 で編集を終える" if editing else "F2 で編集に入り、F3 で保存"))
 	return true
 
 
