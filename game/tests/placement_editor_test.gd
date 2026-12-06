@@ -162,6 +162,12 @@ func _initialize() -> void:
 
 	# 置けない所
 	check(editor.place_at(Vector3(45.4, 0.0, -15.2)).is_empty() and editor.status.contains("近すぎ"), "ほかのものに近すぎる所には、置かない: %s" % editor.status)
+	# 置いてある敵が、動いたあとでも、保存する座標 (初期位置) に近い所には、置けない
+	var moved_from: Vector3 = far.global_position
+	far.global_position += Vector3(8.0, 0.0, 0.0)  # 追って、動いた、として
+	var saved_spot := Vector3(10.0, 0.0, -10.0)  # skeleton-1 の、保存する座標 (東 1010、北 2010)
+	check(editor.place_at(saved_spot + Vector3(0.3, 0.0, 0.0)).is_empty() and editor.status.contains("近すぎ"), "敵が動いたあとでも、保存する座標に近い所には、置かない: %s" % editor.status)
+	far.global_position = moved_from
 	check(editor.place_at(Vector3(900.0, 0.0, 900.0)).is_empty() and editor.status.contains("置けません"), "世界の外には、置かない: %s" % editor.status)
 	var fire: Node3D = world.find_child("StartBonfire", true, false)
 	var in_shelter := fire.global_position + Vector3(2.0, 0.0, 0.0)

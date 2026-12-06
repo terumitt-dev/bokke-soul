@@ -174,7 +174,7 @@ func place_at(position: Vector3) -> Dictionary:
 	if tile.is_empty() or tile.entry.is_empty() or not tile.has("items"):
 		status = "ここには、置けません (配置を保存できない世界です)"
 		return {}
-	if not pick_item_within(position, MIN_SPACING).is_empty():
+	if _crowded(position):
 		status = "ほかのものに、近すぎます"
 		return {}
 	var type := selected_type()
@@ -197,13 +197,15 @@ func place_at(position: Vector3) -> Dictionary:
 	return item
 
 
-# radius の中のものを探す (置く時の、間隔の確認)
-func pick_item_within(position: Vector3, radius: float) -> Dictionary:
-	var found := pick_item(position)
-	if found.is_empty():
-		return {}
-	var at := _item_position(found.tile, found.item)
-	return found if Vector2(at.x - position.x, at.z - position.z).length() <= radius else {}
+# position が、ほかの項目の、保存する座標に近すぎるか (MIN_SPACING)。見えている位置ではなく、保存する座標で調べる
+# (敵が、追って動いたあとでも、初期位置に重ねて置けないように。再読み込みや、休んだあとに、重なって出てしまう)
+func _crowded(position: Vector3) -> bool:
+	for tile in _world._tiles:
+		for item: Dictionary in tile.get("items", []):
+			var at := Placements.position_of(item, tile.entry.origin, tile.offset)
+			if Vector2(at.x - position.x, at.z - position.z).length() <= MIN_SPACING:
+				return true
+	return false
 
 
 func delete_item(found: Dictionary) -> void:
