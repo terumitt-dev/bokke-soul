@@ -20,6 +20,14 @@ func _button(index: int) -> InputEventJoypadButton:
 
 
 # 右手の 4 つのボタン (位置: 下、右、左、上) が、どの操作か
+func _trigger(axis: int, value := 1.0) -> InputEventJoypadMotion:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	return event
+
+
+# 右手の 4 つのボタン (位置: 下、右、左、上) が、どの操作か
 func _actions_at(position: int) -> Array[String]:
 	var found: Array[String] = []
 	for action in ["rest", "dodge", "jump", "travel", "ui_accept", "ui_cancel"]:
@@ -54,8 +62,10 @@ func _initialize() -> void:
 	# 位置に関係ないボタンは、機種に関係なく、同じ
 	for style in [InputActions.PadStyle.XBOX, InputActions.PadStyle.NINTENDO, InputActions.PadStyle.PLAYSTATION]:
 		InputActions.apply_style(style)
-		check(_button(JOY_BUTTON_RIGHT_SHOULDER).is_action("attack") and _button(JOY_BUTTON_LEFT_STICK).is_action("run") and _button(JOY_BUTTON_START).is_action("pause"), "機種 %d: R = 攻撃、左スティックの押し込み = 走る、Start = ポーズ は、変わらない" % style)
-	check(not _button(JOY_BUTTON_LEFT_SHOULDER).is_action("dodge"), "L は、回避ではない (ガードのために、空けておく)")
+		check(_button(JOY_BUTTON_RIGHT_SHOULDER).is_action("attack") and _button(JOY_BUTTON_START).is_action("pause") and _trigger(JOY_AXIS_TRIGGER_LEFT).is_action("run"), "機種 %d: R = 攻撃、Start = ポーズ、ZL (LT、L2) = 走る は、変わらない" % style)
+	check(not _button(JOY_BUTTON_LEFT_SHOULDER).is_action("dodge") and not _button(JOY_BUTTON_LEFT_STICK).is_action("run"), "L は、回避ではない (ガードのために、空けておく)。スティックの押し込みは、走らない")
+	check(not _trigger(JOY_AXIS_TRIGGER_RIGHT).is_action("run") and not _trigger(JOY_AXIS_TRIGGER_RIGHT).is_action("attack"), "ZR (RT、R2) は、空けてある (強攻撃のために)")
+	check(_trigger(JOY_AXIS_TRIGGER_LEFT, 1.0).is_action_pressed("run") and not _trigger(JOY_AXIS_TRIGGER_LEFT, 0.1).is_action_pressed("run") and InputMap.action_get_deadzone("run") > 0.0, "ZL を、深く引くと走り、ごく浅く引いただけでは、走らない (遊びがある)")
 
 	# 付け替えても、増えない (古い位置のボタンが、残らない)
 	var before := InputMap.action_get_events("rest").size() + InputMap.action_get_events("ui_accept").size()
@@ -76,11 +86,11 @@ func _initialize() -> void:
 	InputActions.last_input_is_pad = true
 	InputActions.apply_style(InputActions.PadStyle.NINTENDO)
 	check(InputActions.hint("rest") == "A" and InputActions.hint("dodge") == "B" and InputActions.hint("jump") == "X" and InputActions.hint("travel") == "Y", "Nintendo の案内: A、B、X、Y")
-	check(InputActions.hint("attack") == "R" and InputActions.hint("pause") == "+" and InputActions.hint("run") == "左スティック押し込み", "Nintendo の案内: 攻撃 R、ポーズ +")
+	check(InputActions.hint("attack") == "R" and InputActions.hint("pause") == "+" and InputActions.hint("run") == "ZL", "Nintendo の案内: 攻撃 R、ポーズ +、走る ZL")
 	InputActions.apply_style(InputActions.PadStyle.XBOX)
-	check(InputActions.hint("rest") == "A" and InputActions.hint("attack") == "RB" and InputActions.hint("pause") == "Menu", "Xbox の案内: A、RB、Menu")
+	check(InputActions.hint("rest") == "A" and InputActions.hint("attack") == "RB" and InputActions.hint("pause") == "Menu" and InputActions.hint("run") == "LT", "Xbox の案内: A、RB、Menu、LT")
 	InputActions.apply_style(InputActions.PadStyle.PLAYSTATION)
-	check(InputActions.hint("rest") == "×" and InputActions.hint("dodge") == "○" and InputActions.hint("jump") == "□" and InputActions.hint("travel") == "△" and InputActions.hint("attack") == "R1" and InputActions.hint("run") == "L3", "PlayStation の案内: ×、○、□、△、R1、L3")
+	check(InputActions.hint("rest") == "×" and InputActions.hint("dodge") == "○" and InputActions.hint("jump") == "□" and InputActions.hint("travel") == "△" and InputActions.hint("attack") == "R1" and InputActions.hint("run") == "L2", "PlayStation の案内: ×、○、□、△、R1、L2")
 	check(InputActions.hint("move_forward") == "W", "コントローラーのボタンがない操作は、キーを返す")
 
 	# 見張り: 触った機器で、案内を切り替える (コントローラーの機種は、名前から。ここでは、つながっていない機器番号なので、名前は空 = Xbox)

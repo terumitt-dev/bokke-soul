@@ -7,7 +7,7 @@ extends RefCounted
 # コントローラーは、つないだ機種に合わせる。ボタンの「名前」(A、B、X、Y) は、どの機種でも同じ操作にして、
 # 位置だけを機種に合わせる (Xbox と PlayStation は、A が下。Nintendo は、A が右)。
 #   A = 決定・休む    B = 回避・取り消し    X = ジャンプ    Y = 篝火の移動    R (RB、R1) = 攻撃
-#   左スティックを押し込む = 走る    Start (+、Menu) = ポーズ
+#   ZL (LT、L2) を押している間 = 走る    Start (+、Menu) = ポーズ    L (LB、L1)、ZR (RT、R2) は、ガードと強攻撃のために空けてある
 
 # スティックの遊び。この値より小さい傾きは、入力としない (キーボードのキーには関係しない)
 const DEADZONE := 0.2
@@ -36,7 +36,7 @@ const ACTIONS := {
 	"look_down": {"keys": [], "axes": [[JOY_AXIS_RIGHT_Y, 1.0]], "buttons": [], "face": []},
 	"look_left": {"keys": [], "axes": [[JOY_AXIS_RIGHT_X, -1.0]], "buttons": [], "face": []},
 	"look_right": {"keys": [], "axes": [[JOY_AXIS_RIGHT_X, 1.0]], "buttons": [], "face": []},
-	"run": {"keys": [KEY_SHIFT], "axes": [], "buttons": [JOY_BUTTON_LEFT_STICK], "face": []},
+	"run": {"keys": [KEY_SHIFT], "axes": [[JOY_AXIS_TRIGGER_LEFT, 1.0]], "buttons": [], "face": []},  # ZL (LT、L2) を押している間
 	"jump": {"keys": [KEY_SPACE], "axes": [], "buttons": [], "face": ["X"]},
 	"rest": {"keys": [KEY_E], "axes": [], "buttons": [], "face": ["A"]},
 	"travel": {"keys": [KEY_F], "axes": [], "buttons": [], "face": ["Y"]},  # 火を灯した篝火の近くで、別の篝火へ移る
@@ -169,18 +169,21 @@ static func _pad_text(action: String) -> String:
 		return PLAYSTATION_FACE_TEXT[label] if pad_style == PadStyle.PLAYSTATION else label
 	for button: int in spec.get("buttons", []):
 		return _shoulder_text(button)
+	for axis: Array in spec.get("axes", []):
+		if axis[0] == JOY_AXIS_TRIGGER_LEFT:
+			return {PadStyle.XBOX: "LT", PadStyle.NINTENDO: "ZL", PadStyle.PLAYSTATION: "L2"}[pad_style]
+		if axis[0] == JOY_AXIS_TRIGGER_RIGHT:
+			return {PadStyle.XBOX: "RT", PadStyle.NINTENDO: "ZR", PadStyle.PLAYSTATION: "R2"}[pad_style]
 	return ""
 
 
-# 顔のボタン以外 (肩、スティックの押し込み、Start) の表示
+# 顔のボタン以外 (肩、Start) の表示
 static func _shoulder_text(button: int) -> String:
 	match button:
 		JOY_BUTTON_RIGHT_SHOULDER:
 			return {PadStyle.XBOX: "RB", PadStyle.NINTENDO: "R", PadStyle.PLAYSTATION: "R1"}[pad_style]
 		JOY_BUTTON_LEFT_SHOULDER:
 			return {PadStyle.XBOX: "LB", PadStyle.NINTENDO: "L", PadStyle.PLAYSTATION: "L1"}[pad_style]
-		JOY_BUTTON_LEFT_STICK:
-			return "L3" if pad_style == PadStyle.PLAYSTATION else "左スティック押し込み"
 		JOY_BUTTON_START:
 			return {PadStyle.XBOX: "Menu", PadStyle.NINTENDO: "+", PadStyle.PLAYSTATION: "Options"}[pad_style]
 	return ""
