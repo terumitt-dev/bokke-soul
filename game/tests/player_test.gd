@@ -74,7 +74,9 @@ func _test_actions() -> void:
 		var keys := events.filter(func(e: InputEvent) -> bool: return e is InputEventKey)
 		var pads := events.filter(func(e: InputEvent) -> bool: return e is InputEventJoypadMotion or e is InputEventJoypadButton)
 		keyboard_ok = keyboard_ok and keys.size() == spec.keys.size()
-		gamepad_ok = gamepad_ok and pads.size() == spec.axes.size() + spec.buttons.size() and pads.size() > 0
+		var pad_count: int = spec.axes.size() + spec.buttons.size() + spec.face.size()
+		# コントローラーの割り当てがない操作 (視点のキー側など) は、ない。ある操作は、定義どおりの数
+		gamepad_ok = gamepad_ok and pads.size() == pad_count and pad_count > 0
 	check(keyboard_ok, "キーボードの割り当てが、定義どおりに入る")
 	check(gamepad_ok, "コントローラー (スティック、ボタン) の割り当てが、全ての操作にある")
 

@@ -37,6 +37,7 @@ var _new_game_confirming := false
 
 
 func _ready() -> void:
+	InputActions.ensure_menu()  # コントローラーで、決定・取り消しができるように (プレイヤーが入る前の、タイトル画面でも)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if settings == null:
 		settings = GameSettings.load_from()

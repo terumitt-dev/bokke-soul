@@ -70,6 +70,10 @@ func _test_title() -> void:
 	check(heading.text == "BOKKE-SOUL", "タイトルは BOKKE-SOUL")
 	check(heading.text == heading.text.to_upper(), "タイトルは大文字")
 	check(title.start_button.has_focus(), "最初は「はじめる」にフォーカスがある (キーボードで選べる)")
+	# タイトル画面 (プレイヤーが入る前) でも、コントローラーで決定できる。Godot の標準では、決定にコントローラーのボタンがない
+	var pad_accept := InputEventJoypadButton.new()
+	pad_accept.button_index = JOY_BUTTON_A  # 下のボタン (Xbox の A。つないだ機種が分からない時の、標準の配置)
+	check(pad_accept.is_action("ui_accept"), "タイトル画面で、コントローラーの A (標準の配置では下のボタン) で、決定できる")
 	check(title.camera.current, "カメラが背景の世界を映す")
 	check(title.world_root.get_child_count() == 1, "背景に世界が置かれる")
 	check(not title.credits_panel.visible, "クレジットは最初は閉じている")
