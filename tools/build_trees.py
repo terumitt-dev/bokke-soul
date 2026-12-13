@@ -54,6 +54,17 @@ def ground_zip(tile: str, cache: Path = GROUND_CACHE) -> Path:
     return path
 
 
+def read_photo(path: Path) -> np.ndarray | None:
+    """正射写真 (針葉樹を見分ける用)。なければ、壊れていれば、None (写真なしで、すべて落葉樹として進める。数タイルの処理を止めない)。"""
+    if not path.exists():
+        return None
+    try:
+        return np.asarray(Image.open(path).convert("RGB"))
+    except (OSError, ValueError) as error:  # 壊れた画像 (PIL の UnidentifiedImageError は OSError の仲間)
+        print(f"写真を読めないので、写真なしで進めます: {path.name} ({error})")
+        return None
+
+
 def build(directory: Path, force: bool = False, cache: Path = GROUND_CACHE, raw: Path = RAW) -> list[Path]:
     written = []
     for sidecar_path in sorted(directory.glob("*.json")):
@@ -75,8 +86,7 @@ def build(directory: Path, force: bool = False, cache: Path = GROUND_CACHE, raw:
         except (ValueError, json.JSONDecodeError) as error:
             print(f"飛ばす: {sidecar_path.name} ({error})")
             continue
-        photo_path = sidecar_path.with_suffix(".jpg")
-        photo = np.asarray(Image.open(photo_path).convert("RGB")) if photo_path.exists() else None
+        photo = read_photo(sidecar_path.with_suffix(".jpg"))
         result = extract_trees.extract(
             extract_trees.read_las_chunks(ground_zip(tile, cache)), load_dem(dem_path), photo, (float(origin[0]), float(origin[1]))
         )

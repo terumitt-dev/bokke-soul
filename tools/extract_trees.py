@@ -133,10 +133,10 @@ def extract(
     base = origin if origin is not None else corner
     extent = (float(xs[-1] - xs[0]) + CELL, float(ys[-1] - ys[0]) + CELL)
     shape = (int(np.ceil(extent[1] / CELL)), int(np.ceil(extent[0] / CELL)))
-    chm = canopy_heights(chunks, ground_lookup(xs, ys, z), corner, shape)
+    ground = ground_lookup(xs, ys, z)
+    chm = canopy_heights(chunks, ground, corner, shape)
     found = find_trees(chm)
     kinds = classify(found, photo, corner, extent)
-    ground = ground_lookup(xs, ys, z)
     trees = []
     for (east, north, height), kind in zip(found, kinds):
         e, n = corner[0] + east, corner[1] + north

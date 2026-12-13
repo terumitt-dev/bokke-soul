@@ -62,3 +62,14 @@ def test_ground_zip_rejects_bad_tile_and_uses_cache(tmp_path):
         bt.ground_zip("../../etc", cache=tmp_path)
     (tmp_path / "08OF3006.zip").write_bytes(b"x")
     assert bt.ground_zip("08OF3006", cache=tmp_path) == tmp_path / "08OF3006.zip"  # あれば、取りに行かない
+
+
+def test_broken_photo_does_not_stop_the_tile(tmp_path, capsys):
+    processed, cache, raw = setup(tmp_path)
+    (processed / "a.jpg").write_bytes(b"not an image")  # 壊れた写真
+    written = bt.build(processed, cache=cache, raw=raw)
+    assert [p.name for p in written] == ["a.trees.json"]
+    data = json.loads((processed / "a.trees.json").read_text())
+    assert len(data["trees"]) == 2 and {t[5] for t in data["trees"]} == {0}  # 写真なし = すべて落葉樹
+    assert "写真を読めない" in capsys.readouterr().out
+    assert bt.read_photo(tmp_path / "missing.jpg") is None

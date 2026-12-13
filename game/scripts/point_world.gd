@@ -94,7 +94,7 @@ func setup(world: Node3D, player: Node3D, new_mode: Mode = Mode.MESH_AND_POINTS)
 		_terrain_material.set_shader_parameter("aerial_rect", Vector4(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z))
 		_terrain_material.set_shader_parameter("aerial_mix", 1.0)
 
-	_add_forest(world, bounds)
+	_add_forest(world)
 
 	var points := _collect_points()
 	point_count = points.size()
@@ -118,10 +118,10 @@ func setup(world: Node3D, player: Node3D, new_mode: Mode = Mode.MESH_AND_POINTS)
 	reveal_at(player.global_position)
 
 
-# 森 (地形の隣の木の一覧) があれば、木を立てる。素材は、地面と同じ仕組み (確かめた所ほど明るい) で、木の色にする
-func _add_forest(world: Node3D, bounds: AABB) -> void:
-	var forest: Variant = world.get_meta(WorldLoader.FOREST_META) if world.has_meta(WorldLoader.FOREST_META) else null
-	if not (forest is Dictionary):
+# 森 (地形の隣の木の一覧) があれば、木を立てる。素材は、地面と同じ仕組み (確かめた所ほど明るい) で、木の色にする。
+# 描画の範囲 (AABB) は、木の位置から、自動で決まる (親のノードの位置に関係なく、隣のタイルでも合う)
+func _add_forest(world: Node3D) -> void:
+	if not world.has_meta(WorldLoader.FOREST_META):
 		return
 	var colors := {Forest.KIND_DECIDUOUS: Forest.DECIDUOUS_COLOR, Forest.KIND_CONIFER: Forest.CONIFER_COLOR}
 	var materials := {}
@@ -133,11 +133,10 @@ func _add_forest(world: Node3D, bounds: AABB) -> void:
 		material.set_shader_parameter("reveal_origin", reveal.origin)
 		material.set_shader_parameter("reveal_size", reveal.size)
 		material.set_shader_parameter("albedo", colors[kind])
+		material.set_shader_parameter("aerial_mix", 0.0)  # 木は、写真を貼らない (地面専用の項目は、明示して切る)
 		materials[kind] = material
 		_tree_materials.append(material)
-	var instances := Forest.populate(world, forest.trees, forest.origin_z, materials)
-	for instance: MultiMeshInstance3D in instances.values():
-		instance.custom_aabb = bounds.grow(8.0)  # 木の高さと、地形の範囲の分
+	for instance: MultiMeshInstance3D in Forest.attach(world, materials).values():
 		_tree_instances.append(instance)
 
 

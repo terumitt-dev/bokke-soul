@@ -98,6 +98,22 @@ func _initialize() -> void:
 	_write_glb(bare)
 	check(not WorldLoader.load_world(bare).node.has_meta(WorldLoader.FOREST_META), "木の一覧がない世界には、付かない")
 
+	var player_for_shift := Node3D.new()
+	root.add_child(player_for_shift)
+	# 位置がずれたタイル (地域の隣のタイル): 描画の範囲 (AABB) が、木の実際の位置を含む (親の位置が、二重にかからない)
+	var shifted: Node3D = WorldLoader.load_world(good_path).node
+	shifted.position = Vector3(300.0, 20.0, -150.0)
+	root.add_child(shifted)
+	var shifted_points := PointWorld.new()
+	root.add_child(shifted_points)
+	await process_frame
+	shifted_points.setup(shifted, player_for_shift)
+	# (ヘッドレスの描画は、MultiMesh の中身を持たないので、範囲そのものは、測れない。代わりに、手で範囲を決めていないことを確かめる。
+	#  手で決めると、ワールド座標とローカル座標を取り違えて、隣のタイルで、木が消える。自動なら、木の位置から決まる)
+	var shifted_groups := shifted.find_children("Trees_*", "MultiMeshInstance3D", true, false)
+	check(shifted_groups.size() == 2 and shifted_groups.all(func(g: MultiMeshInstance3D) -> bool: return g.custom_aabb.size == Vector3.ZERO), "描画の範囲 (AABB) は、手で決めず、木の位置から自動で決まる (位置がずれたタイルでも、合う)")
+	check((shifted.find_children("Trees_*", "MultiMeshInstance3D", true, false)[0] as MultiMeshInstance3D).material_override.get_shader_parameter("aerial_mix") == 0.0, "木の素材は、写真を貼らない (aerial_mix = 0)")
+
 	# 点の表現: 木が立つ。種類ごとにまとまる。地面と同じ仕組みの素材。表し方 (面あり / 点だけ) で、見え方が変わる
 	var player := Node3D.new()
 	root.add_child(player)
@@ -128,5 +144,22 @@ func _initialize() -> void:
 	await process_frame
 	bare_points.setup(bare_world, player)
 	check(bare_world.find_children("Trees_*", "MultiMeshInstance3D", true, false).is_empty() and bare_points._tree_materials.is_empty(), "木のない世界には、何も立たない")
+
+	# 点の表現を切った設定 (point_mode = off): 木は立つ。確かめた所に関係なく、いつも見える (普通の素材)
+	var off_scene: Node = load("res://scenes/world_local.tscn").instantiate()
+	var settings := GameSettings.new()
+	settings.weather_enabled = false
+	off_scene.get_node("DayNight").settings = settings
+	var off_world := off_scene.get_node("World")
+	off_world.world_path = good_path
+	off_world.point_mode = "off"
+	off_world.save_enabled = false
+	off_world.placements_directory = directory + "/none"
+	root.add_child(off_scene)
+	for i in 30:
+		await physics_frame
+	var off_trees := off_scene.find_children("Trees_*", "MultiMeshInstance3D", true, false)
+	check(off_scene.find_children("PointWorld*", "Node3D", true, false).is_empty(), "(準備) point_mode = off では、点の表現がない")
+	check(off_trees.size() == 2 and off_trees.all(func(g: MultiMeshInstance3D) -> bool: return g.material_override is StandardMaterial3D), "point_mode = off でも、木は立つ (普通の素材で、確かめた所に関係なく見える)")
 
 	quit(1 if failures.size() > 0 else 0)

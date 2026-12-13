@@ -47,6 +47,28 @@ static func _valid_row(row: Variant) -> bool:
 	return (kind == KIND_DECIDUOUS or kind == KIND_CONIFER) and float(row[3]) > 0.0 and float(row[4]) > 0.0
 
 
+# 世界 (読み込んだ地形のノード) に付いた森 (WorldLoader.FOREST_META) を、立てる。付いていなければ、何もしない (空を返す)。
+# materials は、種類ごとの素材 (点の表現がある時は、確かめた所ほど明るい素材。ない時は、plain_materials)
+static func attach(world: Node3D, materials: Dictionary) -> Dictionary:
+	if not world.has_meta(WorldLoader.FOREST_META):
+		return {}
+	var forest: Variant = world.get_meta(WorldLoader.FOREST_META)
+	if not (forest is Dictionary):
+		return {}
+	return populate(world, forest.trees, forest.origin_z, materials)
+
+
+# 点の表現を使わない時 (point_mode = off) の、木の素材。確かめた所に関係なく、いつも見える
+static func plain_materials() -> Dictionary:
+	var materials := {}
+	for kind: int in [KIND_DECIDUOUS, KIND_CONIFER]:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = DECIDUOUS_COLOR if kind == KIND_DECIDUOUS else CONIFER_COLOR
+		material.roughness = 1.0
+		materials[kind] = material
+	return materials
+
+
 # 木を、parent の子として立てる。rows は load_trees の結果、origin_z は地形の origin の標高 (地形の高さ 0 の標高)。
 # 返すのは、種類ごとの MultiMeshInstance3D (種類 → ノード)。materials に、種類ごとの素材を渡す
 static func populate(parent: Node3D, rows: Array, origin_z: float, materials: Dictionary) -> Dictionary:
