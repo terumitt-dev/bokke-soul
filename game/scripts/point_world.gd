@@ -47,6 +47,8 @@ var _meshes: Array = []
 var _player: Node3D
 var _point_material: ShaderMaterial
 var _terrain_material: ShaderMaterial
+var _tree_materials: Array[ShaderMaterial] = []  # 木の素材 (地面と同じ、確かめた所ほど明るく見える仕組み)
+var _tree_instances: Array[MultiMeshInstance3D] = []
 var _last_paint := Vector3(INF, INF, INF)
 var _since_update := 0.0
 var _disturbance_target := 0.0
@@ -92,6 +94,8 @@ func setup(world: Node3D, player: Node3D, new_mode: Mode = Mode.MESH_AND_POINTS)
 		_terrain_material.set_shader_parameter("aerial_rect", Vector4(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z))
 		_terrain_material.set_shader_parameter("aerial_mix", 1.0)
 
+	_add_forest(world, bounds)
+
 	var points := _collect_points()
 	point_count = points.size()
 	var arrays := []
@@ -114,8 +118,33 @@ func setup(world: Node3D, player: Node3D, new_mode: Mode = Mode.MESH_AND_POINTS)
 	reveal_at(player.global_position)
 
 
+# 森 (地形の隣の木の一覧) があれば、木を立てる。素材は、地面と同じ仕組み (確かめた所ほど明るい) で、木の色にする
+func _add_forest(world: Node3D, bounds: AABB) -> void:
+	var forest: Variant = world.get_meta(WorldLoader.FOREST_META) if world.has_meta(WorldLoader.FOREST_META) else null
+	if not (forest is Dictionary):
+		return
+	var colors := {Forest.KIND_DECIDUOUS: Forest.DECIDUOUS_COLOR, Forest.KIND_CONIFER: Forest.CONIFER_COLOR}
+	var materials := {}
+	for kind: int in colors:
+		var material := ShaderMaterial.new()
+		material.shader = _terrain_material.shader
+		material.set_shader_parameter("reveal_tex", reveal.texture)
+		material.set_shader_parameter("prev_reveal_tex", _prev_texture)
+		material.set_shader_parameter("reveal_origin", reveal.origin)
+		material.set_shader_parameter("reveal_size", reveal.size)
+		material.set_shader_parameter("albedo", colors[kind])
+		materials[kind] = material
+		_tree_materials.append(material)
+	var instances := Forest.populate(world, forest.trees, forest.origin_z, materials)
+	for instance: MultiMeshInstance3D in instances.values():
+		instance.custom_aabb = bounds.grow(8.0)  # 木の高さと、地形の範囲の分
+		_tree_instances.append(instance)
+
+
 func set_mode(new_mode: Mode) -> void:
 	mode = new_mode
+	for instance in _tree_instances:
+		instance.visible = mode == Mode.MESH_AND_POINTS
 	# 素材は、確かめた所の明るさを変える専用のものに置き換える。いまの地形は単色なので、元の素材は戻さない。
 	# 頂点の色や複数の素材を使う世界を扱う時は、元の素材を保っておく仕組みが要る
 	for mesh: MeshInstance3D in _meshes:
@@ -247,7 +276,9 @@ func _update_effect(delta: float) -> void:
 	# 波が終わったあとも、遠くの崩れが戻りきるまでは、波の範囲 (内側は修復済み) を保つ。
 	# 保たないと、波の内側の点まで、崩れた状態へ戻ってしまう
 	var enabled := 1.0 if (pulse_active or disturbance > 0.0) else 0.0
-	for material: ShaderMaterial in [_point_material, _terrain_material]:
+	var effect_materials: Array = [_point_material, _terrain_material]
+	effect_materials.append_array(_tree_materials)
+	for material: ShaderMaterial in effect_materials:
 		material.set_shader_parameter("disturbance", disturbance)
 		material.set_shader_parameter("pulse_enabled", enabled)
 		material.set_shader_parameter("pulse_center", _pulse_center)
