@@ -155,3 +155,15 @@ steps:
     image: barichello/godot-ci:4.7.2
     commands:
       - sh game/tests/run.sh placement_editor_test
+
+  # コントローラーの機種への合わせ方 (機種の判定、ボタンの位置、メニューの決定・取り消し、画面の案内、触った機器の見張り) の動作テスト
+  - name: controller-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh controller_test
+
+  # ポーズメニュー (開く、再開、選ぶ、開けない時、保存してからタイトルへ・終了、保存に失敗した時の警告) の動作テスト
+  - name: pause-menu-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh pause_menu_test

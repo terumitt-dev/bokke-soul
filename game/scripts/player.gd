@@ -31,6 +31,7 @@ const NOTICE_SECONDS := 1.5
 # 篝火で休んだ時 (position は篝火の位置)。セーブなどが聞く
 signal rested(position: Vector3)
 signal revived  # 倒れてから、最後に休んだ篝火で復活した
+signal pause_requested  # ポーズの操作 (Esc、Start) をした。開くかは、world_local が決める
 signal travel_requested(bonfire: Node3D)  # 火を灯した篝火の近くで、移動の操作をした
 
 # 入力を受け付けない (移動の一覧を開いている間)。重力だけが効く
@@ -75,7 +76,7 @@ func _ready() -> void:
 	arm.add_excluded_object(get_rid())  # カメラが、自分の体にぶつからないようにする
 	arm.position.x = SHOULDER_OFFSET
 	_base_fov = camera.fov
-	prompt.text = "E: 休む"
+	prompt.text = _prompt_text(false)
 	prompt.visible = false
 	mouse_captured = true
 	character.load_model()  # 人型のモデル。読み込めなければ、仮のカプセルのまま
@@ -101,13 +102,12 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	# Esc は他の入力処理より先に拾って、確実にマウスを解放する
+	# ポーズの操作 (Esc、Start) は、他の入力処理より先に拾う (ポーズを開くと、マウスも解放される)
 	if input_blocked:
 		return  # 一覧を開いている間は、Esc を、一覧が受け取る (一覧を閉じる)
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		mouse_captured = false
+	if event.is_action_pressed("pause") and not event.is_echo():
 		get_viewport().set_input_as_handled()
+		pause_requested.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -260,7 +260,13 @@ func _update_nearby_bonfire() -> void:
 			nearby_bonfire = bonfire
 	prompt.visible = nearby_bonfire != null and not input_blocked
 	# 火を灯した篝火では、移動もできる
-	prompt.text = "E: 休む    F: 移動する" if nearby_bonfire != null and "lit" in nearby_bonfire and nearby_bonfire.lit else "E: 休む"
+	prompt.text = _prompt_text(nearby_bonfire != null and "lit" in nearby_bonfire and nearby_bonfire.lit)
+
+
+# 篝火の近くの案内 (「E: 休む」)。ボタンの名前は、最後に触った機器 (キーボード、コントローラーの機種) に合わせる
+func _prompt_text(can_travel: bool) -> String:
+	var text := "%s: 休む" % InputActions.hint("rest")
+	return text + "    %s: 移動する" % InputActions.hint("travel") if can_travel else text
 
 
 # 篝火の近くで休むと、ここが復帰地点になる

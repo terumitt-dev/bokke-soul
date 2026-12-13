@@ -43,9 +43,9 @@ func _initialize() -> void:
 	# 操作の割り当て (Mac で、コントローラーがなくても、マウスとキーボードで、すべてできる)
 	check(_has("attack", func(e: InputEvent) -> bool: return e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT), "攻撃は、マウスの左ボタン")
 	check(_has("attack", func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_J), "攻撃は、J でもできる (トラックパッドでも)")
-	check(_has("attack", func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == JOY_BUTTON_RIGHT_SHOULDER), "攻撃は、パッドの RB (実機での確認は、まだ)")
+	check(_has("attack", func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == JOY_BUTTON_RIGHT_SHOULDER), "攻撃は、パッドの RB (R)")
 	check(_has("dodge", func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_Q) and _has("dodge", func(e: InputEvent) -> bool: return e is InputEventKey and e.physical_keycode == KEY_ALT), "回避は、Q か Option (Ctrl は、Mac では右クリックになるので使わない)")
-	check(_has("dodge", func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == JOY_BUTTON_LEFT_SHOULDER), "回避は、パッドの LB (実機での確認は、まだ)")
+	check(_has("dodge", func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == InputActions.FACE_BUTTONS[InputActions.pad_style]["B"]) and not _has("dodge", func(e: InputEvent) -> bool: return e is InputEventJoypadButton and e.button_index == JOY_BUTTON_LEFT_SHOULDER), "回避は、パッドの B (機種で位置が変わる)。LB は、ガードのために空ける")
 
 	# 武器と、体力・スタミナの棒
 	check(character.weapon != null and character.weapon.get_parent().name == "handslot_r", "右手の付け根に、剣を持っている")

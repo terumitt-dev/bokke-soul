@@ -22,6 +22,7 @@ const EXIT_COOLDOWN_MS := 1500  # 着いてから、出口が効くまでの時�
 const SAVE_RETRY_MS := 3000  # 保存に失敗して、移るのをやめた時に、もう一度試すまでの時間
 const FADE_SECONDS := 0.4
 const GAME_SCENE := "res://scenes/world_local.tscn"
+const TITLE_SCENE := "res://scenes/title.tscn"
 const MAX_REGION_TILES := 16  # 1 つの地域で、まとめて読み込むタイルの数の上限 (既定)
 const COLLISION_STRIPS := 10  # あとから読み込むタイルの当たり判定を、いくつに分けて作るか (1 つずつ、フレームをあけて作り、画面を止めない)
 const STREAM_INTERVAL := 0.3  # 地域の残りのタイルを、1 つ読み込むごとに、あける時間 (秒)。歩きながら、少しずつ読み込む
@@ -42,6 +43,10 @@ var placements_directory := Placements.DEFAULT_DIRECTORY  # 置くものの、�
 var editor_enabled := OS.is_debug_build()
 var editing := false  # 配置エディタで編集している間。出る条件による、置く・片付けるは止める
 var editor: PlacementEditor
+var pause_menu: PauseMenu
+var auto_quit := true  # 「終了する」で、実際に終了するか。テストでは、終了せずに、選んだことだけを確かめる
+var _pause_was_captured := false
+var _leave_warned := false  # 保存に失敗して、一度警告した (もう一度選べば、保存せずに離れる)
 # 地域で、まとめて読み込むタイルの数の上限。テストでは、小さくして、読み込まなかった隣へ移れることを確かめる
 var max_tiles := MAX_REGION_TILES
 
@@ -139,6 +144,12 @@ func _ready() -> void:
 	_update_current(true)
 	_finish_arrival()
 	player.travel_requested.connect(_on_travel_requested)
+	pause_menu = PauseMenu.new()
+	add_child(pause_menu)
+	pause_menu.resumed.connect(_on_pause_resumed)
+	pause_menu.title_chosen.connect(_leave.bind(true))
+	pause_menu.quit_chosen.connect(_leave.bind(false))
+	player.pause_requested.connect(_on_pause_requested)
 	player.rested.connect(func(_position: Vector3) -> void: _reset_enemies())
 	player.revived.connect(_reset_enemies)
 	player.combat.died.connect(_close_travel_menu)  # 一覧を開いている間に倒れたら、閉じる (行き先を選べない)
@@ -605,6 +616,36 @@ func _physics_process(delta: float) -> void:
 		_arrived_at = Time.get_ticks_msec()  # 知らせを出し続けないよう、しばらく間を置く
 		return
 	_travel(direction)
+
+
+# ポーズ (Esc、Start): 倒れている間、位置を取り直している間、場面を移っている間、一覧や編集の最中は、開かない
+func _on_pause_requested() -> void:
+	if pause_menu.is_open or player.dead or player.rescanning or _traveling or player.input_blocked or editing:
+		return
+	_pause_was_captured = player.mouse_captured
+	player.mouse_captured = false
+	pause_menu.open()
+
+
+func _on_pause_resumed() -> void:
+	player.mouse_captured = _pause_was_captured
+	if _pause_was_captured:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# 「タイトルへ戻る」「終了する」: 保存してから、離れる。保存に失敗したら、一度だけ警告して、離れない
+# (失敗の知らせを読む前に離れると、最後の保存以降の探索が、静かに失われるため)。もう一度選べば、保存しなくても、離れる
+func _leave(to_title: bool) -> void:
+	if not save_now() and _save_active and not _leave_warned:
+		_leave_warned = true
+		pause_menu.show_message("セーブに失敗しました。もう一度選ぶと、保存せずに離れます")
+		return
+	pause_menu.dismiss()  # メニューを閉じて、ゲームの止まりを解く (再開の知らせは、出さない)
+	if to_title:
+		if auto_change_scene:
+			get_tree().change_scene_to_file(TITLE_SCENE)
+	elif auto_quit:
+		get_tree().quit()
 
 
 # 篝火の移動の一覧を開いているか (開いている間は、配置の編集を始められない)
