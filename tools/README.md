@@ -152,3 +152,18 @@ godot --path game res://scenes/world_local.tscn -- --world=/絶対パス/terrain
 - ネットワークを使います。取った zip は、`data/cache/virtual-shizuoka-ortho/` にためます (`.gitignore` 済み)。
 - 出典と利用条件は、`docs/data-sources.md` の「地面の色 (正射写真)」を参照してください。
 - 予備として、`tools/fetch_aerial.py` (国土地理院の写真を切り出す。0.5 m/ピクセル) も残しています。
+
+## 木 (点群から)
+
+変換した地形ごとに、点群 (LAS) から、木の位置と高さを求めて、`<タイル>.trees.json` に書きます。ゲームは、地形 (`.glb`) の隣にこのファイルがあれば、木を立てます (なければ、木のない世界)。
+
+```sh
+.venv/bin/python tools/build_trees.py data/processed           # ない .trees.json を作る
+.venv/bin/python tools/build_trees.py data/processed --force   # ある .trees.json も、作り直す
+```
+
+- タイルごとに、点群の zip (`data/cache/virtual-shizuoka-ground/<タイル>.zip`。**なければ、取る。1 つ約 650 MB**)、標高グリッド (`data/raw/virtual-shizuoka/2019-LP-Grid-<タイル>/<タイル>_DEM.txt`)、正射写真 (`<タイル>.jpg`。あれば、濃い緑の木を、針葉樹と見分ける) を使います。1 タイルに数秒かかります。
+- 地面以外の点の、地面からの高さを、1 m 角に集めて、山の頂 (3 m 以上) を、木とします。木の位置は、地形の `.json` の `origin` からの距離で書きます。
+- 1 つのタイルだけを調べる時は、`tools/extract_trees.py <zip> <DEM.txt> <出力> --ortho <写真> --origin 東 北` を使います。
+- 出典と加工は、`docs/data-sources.md` の「木 (点群から)」を参照してください。
+

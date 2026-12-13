@@ -11,6 +11,8 @@ const SAMPLE_PATH := "res://assets/sample_world.glb"
 const TERRAIN_COLOR := Color(0.40, 0.38, 0.35)
 # 航空写真を、読み込んだ世界のノードに付ける時の、メタデータの名前
 const AERIAL_META := "aerial_texture"
+# 森 (木の一覧) を、読み込んだ世界のノードに付ける時の、メタデータの名前。{"trees": 木の一覧, "origin_z": 地形の origin の標高}
+const FOREST_META := "forest"
 
 
 # タイトル画面で選んだ世界の場所。ゲーム本体へ引き継ぐ (起動時の引数がない時に使う)
@@ -58,6 +60,10 @@ static func load_world(path: String) -> Dictionary:
 	var aerial := aerial_for(path)
 	if aerial != null:
 		world.set_meta(AERIAL_META, aerial)  # 点の表現 (PointWorld) が、地面の素材に貼る
+	var trees := Forest.load_trees(path)
+	var origin: Variant = origin_for(path)
+	if not trees.is_empty() and origin != null:
+		world.set_meta(FOREST_META, {"trees": trees, "origin_z": (origin as Vector3).z})  # 点の表現 (PointWorld) が、木を立てる
 	return {"node": world, "error": ""}
 
 
