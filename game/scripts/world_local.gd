@@ -903,6 +903,7 @@ func _add_start_bonfire(meshes: Array, start: Vector3, fire_name := "StartBonfir
 func _add_points(world: Node3D, first := true) -> PointWorld:
 	var mode := point_mode if point_mode in GameSettings.POINT_MODES else GameSettings.load_from().point_mode
 	if mode == "off":
+		Forest.attach(world, Forest.plain_materials())  # 点の表現がなくても、木は立てる (確かめた所に関係なく、いつも見える)
 		return null
 	var points := PointWorld.new()
 	points.name = "PointWorld" if first else "PointWorld_" + str(world.get_instance_id())

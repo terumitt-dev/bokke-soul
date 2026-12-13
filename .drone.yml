@@ -167,3 +167,9 @@ steps:
     image: barichello/godot-ci:4.7.2
     commands:
       - sh game/tests/run.sh pause_menu_test
+
+  # 森 (木の一覧の読み込み、木の位置、形、種類ごとのまとめ、点の表現での素材と見え方) の動作テスト
+  - name: forest-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh forest_test
