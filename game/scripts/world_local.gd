@@ -44,6 +44,7 @@ var editor_enabled := OS.is_debug_build()
 var editing := false  # 配置エディタで編集している間。出る条件による、置く・片付けるは止める
 var editor: PlacementEditor
 var pause_menu: PauseMenu
+var tree_colliders: TreeColliders  # 木の幹の当たり判定 (プレイヤーの近くの木だけ)
 var auto_quit := true  # 「終了する」で、実際に終了するか。テストでは、終了せずに、選んだことだけを確かめる
 var _pause_was_captured := false
 var _leave_warned := false  # 保存に失敗して、一度警告した (もう一度選べば、保存せずに離れる)
@@ -138,6 +139,9 @@ func _ready() -> void:
 	_place_arrival(home.meshes)
 	_setup_points_position = player.global_position  # テスト用: 探索地図を作る時の、プレイヤーの位置
 	_last_safe = player.global_position
+	tree_colliders = TreeColliders.new()
+	add_child(tree_colliders)
+	tree_colliders.setup(player)
 	home["points"] = _add_points(home.world, true)
 	_points = home.points
 	_setup_save()
@@ -901,6 +905,7 @@ func _add_start_bonfire(meshes: Array, start: Vector3, fire_name := "StartBonfir
 # 点の表現を入れる。歩いた所だけが現れ、まだの所は暗く沈む。off なら入れず (null を返し)、世界は最初から全て見える。
 # first でないタイルは、画面全体のノイズの層を作らない (重ねて、何度も描かないため)
 func _add_points(world: Node3D, first := true) -> PointWorld:
+	tree_colliders.add_tile(world)  # 木の幹の当たり判定 (点の表現の有無に関係なく)
 	var mode := point_mode if point_mode in GameSettings.POINT_MODES else GameSettings.load_from().point_mode
 	if mode == "off":
 		Forest.attach(world, Forest.plain_materials())  # 点の表現がなくても、木は立てる (確かめた所に関係なく、いつも見える)
