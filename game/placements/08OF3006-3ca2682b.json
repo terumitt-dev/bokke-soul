@@ -13,7 +13,8 @@
       "type": "skeleton",
       "east": 42525.75,
       "north": -129068.25,
-      "trigger_radius": 20.0
+      "trigger_radius": 20.0,
+      "respawn_seconds": 120
     },
     {
       "id": "mage-1",
@@ -21,7 +22,58 @@
       "east": 42523.25,
       "north": -129066.25,
       "trigger_radius": 25.0,
-      "night_only": true
+      "night_only": true,
+      "respawn_seconds": 180
+    },
+    {
+      "id": "skeleton-2",
+      "type": "skeleton",
+      "east": 42497.75,
+      "north": -129052.25,
+      "trigger_radius": 22.0,
+      "respawn_seconds": 150
+    },
+    {
+      "id": "skeleton-3",
+      "type": "skeleton",
+      "east": 42577.75,
+      "north": -129097.25,
+      "trigger_radius": 22.0,
+      "respawn_seconds": 150
+    },
+    {
+      "id": "skeleton-4",
+      "type": "skeleton",
+      "east": 42542.75,
+      "north": -129132.25,
+      "trigger_radius": 22.0,
+      "respawn_seconds": 150
+    },
+    {
+      "id": "skeleton-5",
+      "type": "skeleton",
+      "east": 42482.75,
+      "north": -129122.25,
+      "trigger_radius": 22.0,
+      "respawn_seconds": 150
+    },
+    {
+      "id": "mage-2",
+      "type": "skeleton_mage",
+      "east": 42472.75,
+      "north": -129087.25,
+      "trigger_radius": 28.0,
+      "night_only": true,
+      "respawn_seconds": 180
+    },
+    {
+      "id": "mage-3",
+      "type": "skeleton_mage",
+      "east": 42592.75,
+      "north": -129057.25,
+      "trigger_radius": 28.0,
+      "night_only": true,
+      "respawn_seconds": 180
     }
   ]
 }
