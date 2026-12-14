@@ -72,6 +72,7 @@ var vitals: Vitals  # 体力とスタミナの棒
 
 func _ready() -> void:
 	InputActions.ensure()
+	collision_mask |= TreeColliders.LAYER_BIT  # 木の幹 (層 2) に、ぶつかる。カメラのアームは、層 1 だけなので、幹をすり抜ける
 	spawn_position = global_position
 	arm.add_excluded_object(get_rid())  # カメラが、自分の体にぶつからないようにする
 	arm.position.x = SHOULDER_OFFSET
