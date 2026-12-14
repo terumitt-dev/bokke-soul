@@ -211,6 +211,19 @@ func _initialize() -> void:
 	_clear(spawner)
 	await _frames(3)
 
+	# 配置の編集を始めると、湧いた敵も、止まる (追わない、攻撃しない)。終えると、動き出す
+	var editing_enemy := spawner.spawn_at(player.global_position + Vector3(25.0, 0.0, 0.0)) as Enemy
+	world.edit_begin()
+	check(editing_enemy.process_mode == Node.PROCESS_MODE_DISABLED, "配置の編集を始めると、夜に湧いた敵も止まる")
+	world.edit_end()
+	check(editing_enemy.process_mode != Node.PROCESS_MODE_DISABLED, "編集を終えると、湧いた敵は、動ける")
+	var names := {}
+	for i in 5:
+		names[spawner.spawn_at(player.global_position + Vector3(25.0, 0.0, 0.0) + Vector3(float(i) * 6.0, 0.0, 0.0)).name] = true
+	check(names.size() == 5, "同じ時に湧いた敵でも、名前が重ならない")
+	_clear(spawner)
+	await _frames(3)
+
 	# 湧かない状況: 倒れている、位置の取り直し、一覧、場面の移動、編集
 	var blocked := {}
 	player.dead = true

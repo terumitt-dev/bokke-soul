@@ -185,3 +185,9 @@ steps:
     image: barichello/godot-ci:4.7.2
     commands:
       - sh game/tests/run.sh forest_test
+
+  # 木の幹の当たり判定 (近くの木にだけ付く、数の上限、タイルの位置、ぶつかって止まる、層: プレイヤーと敵はぶつかり、カメラはすり抜け、魔法の弾は当たる) の動作テスト
+  - name: tree-collision-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh tree_collision_test

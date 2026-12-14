@@ -57,6 +57,7 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
 func _ready() -> void:
+	collision_mask |= TreeColliders.LAYER_BIT  # 木の幹 (層 2) に、ぶつかる
 	add_to_group("hurtbox")
 	add_to_group("enemy")
 	health = max_health

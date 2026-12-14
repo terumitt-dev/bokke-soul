@@ -26,6 +26,7 @@ var alive: Array[Node3D] = []  # 湧いて、まだ消えていない敵
 var _world: Node
 var _player: CharacterBody3D
 var _timer := 0.0
+var _serial := 0  # 湧いた敵の通し番号 (名前が重ならないように)
 
 
 func setup(world: Node, player: CharacterBody3D) -> void:
@@ -131,7 +132,8 @@ func spawn_at(spot: Vector3) -> Node3D:
 	var type := "skeleton_mage" if rng.randf() < MAGE_RATIO else "skeleton"
 	var spec: Dictionary = Placements.TYPES[type]
 	var enemy: Enemy = spec.create.call()
-	enemy.name = "Wandering_%d" % Time.get_ticks_msec()
+	_serial += 1
+	enemy.name = "Wandering_%d" % _serial
 	enemy.detect_range = HUNT_DETECT_RANGE
 	enemy.lose_range = HUNT_LOSE_RANGE
 	_world.add_child(enemy)
