@@ -151,24 +151,46 @@ func _initialize() -> void:
 	check(Placements.save("../escape", original, directory) != OK and Placements.save("a/b", original, directory) != OK and not FileAccess.file_exists(directory + "/../escape.json"), "world_id に / や .. が入っていれば、保存しない (別の場所へ書かない)")
 	check(not FileAccess.file_exists(directory + "/saved.json.tmp"), "一時ファイルは、残らない")
 
+	# 湧き直し (respawn_seconds): 省略は 0。負、数でない、大きすぎるものは、その項目を飛ばす。保存すると、0 は書かない
+	_write("respawn.json", _doc([
+		{"id": "none", "type": "skeleton", "east": 1.0, "north": 2.0},
+		{"id": "two-min", "type": "skeleton", "east": 1.0, "north": 2.0, "respawn_seconds": 120},
+		{"id": "negative", "type": "skeleton", "east": 1.0, "north": 2.0, "respawn_seconds": -5},
+		{"id": "text", "type": "skeleton", "east": 1.0, "north": 2.0, "respawn_seconds": "120"},
+		{"id": "huge", "type": "skeleton", "east": 1.0, "north": 2.0, "respawn_seconds": 99999},
+	], "respawn"))
+	var respawns := Placements.load_for("respawn", directory)
+	check(respawns.map(func(i: Dictionary) -> String: return i.id) == ["none", "two-min"] and respawns[0].respawn_seconds == 0.0 and respawns[1].respawn_seconds == 120.0, "湧き直し: 省略は 0。負、数でない、大きすぎるものは、飛ばす")
+	Placements.save("respawn_saved", respawns, directory)
+	var respawn_text := FileAccess.get_file_as_string(directory + "/respawn_saved.json")
+	check(respawn_text.count("respawn_seconds") == 1 and respawn_text.contains("120"), "保存すると、湧き直し 0 は書かず、120 だけ書く")
+	var nest := {"respawn_seconds": 60.0}
+	var far_player := Vector3(100.0, 0.0, 100.0)
+	check(not Placements.nest_ready({}, 0, 999999, Vector3.ZERO, far_player), "湧き直しの設定がなければ、時間が経っても、湧き直さない (休むまで)")
+	check(not Placements.nest_ready(nest, 0, 59000, Vector3.ZERO, far_player) and Placements.nest_ready(nest, 0, 60000, Vector3.ZERO, far_player), "倒してから 60 秒が経つと、湧き直す (59 秒では、まだ)")
+	check(not Placements.nest_ready(nest, 0, 120000, Vector3.ZERO, Vector3(Placements.NEST_SAFE_DISTANCE - 1.0, 0.0, 0.0)) and Placements.nest_ready(nest, 0, 120000, Vector3.ZERO, Vector3(Placements.NEST_SAFE_DISTANCE + 1.0, 0.0, 0.0)), "プレイヤーが、巣の近く (%d m 以内) にいる間は、湧き直さない (目の前に、突然現れない)" % int(Placements.NEST_SAFE_DISTANCE))
+
 	# リポジトリの配置データ: 篝火 (08OF3006) からの位置が、決めた通り (的は東へ 3.5 m、北へ 1 m。骸骨は西へ 7 m、北へ 9 m。魔法使いは西へ 9.5 m、北へ 11 m)
 	var real := Placements.load_for("08OF3006-3ca2682b")
-	check(real.size() == 3, "リポジトリの配置データ (寒天林道) を読める")
+	var ids := real.map(func(i: Dictionary) -> String: return i.id)
+	check(ids.size() == 9 and ids.has("dummy-1") and ids.has("skeleton-1") and ids.has("mage-1"), "リポジトリの配置データ (寒天林道) を読める (的 1、骸骨 5、魔法使い 3): %s" % [ids])
 	var fire := Vector3(42532.75, -129077.25, 1112.502)  # 篝火 (測量座標)
 	var tile_origin := Vector3(42400.25, -129299.75, 1061.53)
 	var fire_local := Placements.local_xz({"east": fire.x, "north": fire.y}, tile_origin)
 	for item in real:
 		var at := Placements.local_xz(item, tile_origin) - fire_local
-		if item.type == "dummy":
+		if item.type != "dummy":
+			check(at.length() > Bonfire.SAFE_RADIUS, "%s は、篝火の守り (%.0f m) の外にいる (%.1f m)" % [item.id, Bonfire.SAFE_RADIUS, at.length()])
+		if item.id == "dummy-1":
 			check(at.is_equal_approx(Vector2(3.5, -1.0)), "的は、篝火の東へ 3.5 m、北へ 1 m: %s" % [at])
-		elif item.type == "skeleton":
-			check(at.is_equal_approx(Vector2(-7.0, -9.0)), "骸骨は、篝火の西へ 7 m、北へ 9 m: %s" % [at])
-			check(at.length() > Bonfire.SAFE_RADIUS, "骸骨は、篝火の守り (%.0f m) の外にいる (%.1f m)" % [Bonfire.SAFE_RADIUS, at.length()])
-			check(is_equal_approx(item.trigger_radius, 20.0) and not item.night_only, "骸骨は、20 m まで近づくと現れる。昼も夜もいる")
+		elif item.id == "skeleton-1":
+			check(at.is_equal_approx(Vector2(-7.0, -9.0)), "骸骨 (skeleton-1) は、篝火の西へ 7 m、北へ 9 m: %s" % [at])
+			check(is_equal_approx(item.trigger_radius, 20.0) and not item.night_only and is_equal_approx(item.respawn_seconds, 120.0), "骸骨 (skeleton-1) は、20 m まで近づくと現れる。昼も夜もいる。倒すと、120 秒で湧き直す")
+		elif item.id == "mage-1":
+			check(item.type == "skeleton_mage" and at.is_equal_approx(Vector2(-9.5, -11.0)), "魔法使い (mage-1) は、篝火の西へ 9.5 m、北へ 11 m: %s" % [at])
+			check(item.night_only and is_equal_approx(item.trigger_radius, 25.0) and is_equal_approx(item.respawn_seconds, 180.0), "魔法使い (mage-1) は、夜だけ、25 m まで近づくと現れる。倒すと、180 秒で湧き直す")
 		else:
-			check(item.type == "skeleton_mage" and at.is_equal_approx(Vector2(-9.5, -11.0)), "魔法使いは、篝火の西へ 9.5 m、北へ 11 m: %s" % [at])
-			check(at.length() > Bonfire.SAFE_RADIUS, "魔法使いは、篝火の守り (%.0f m) の外にいる (%.1f m)" % [Bonfire.SAFE_RADIUS, at.length()])
-			check(item.night_only and is_equal_approx(item.trigger_radius, 25.0), "魔法使いは、夜だけ、25 m まで近づくと現れる")
+			check(item.trigger_radius > 0.0 and item.respawn_seconds > 0.0 and (item.type == "skeleton" or (item.type == "skeleton_mage" and item.night_only)), "%s: 近づくと現れ、倒すと湧き直す巣 (魔法使いは、夜だけ)" % item.id)
 	check(Placements.TYPES["skeleton_mage"].get("hostile", false) and Placements.TYPES["skeleton_mage"].get("respawn", false), "魔法使いは敵 (篝火の守りの中に置かない)。休むと、また現れる")
 	var made: Node = Placements.TYPES["skeleton_mage"].create.call()
 	check(made is SkeletonMage, "種類 skeleton_mage は、骸骨の魔法使いを作る")

@@ -9,6 +9,8 @@ extends RefCounted
 # 出る条件 (どれも省略できる。省略すると、いつもいる):
 #   "trigger_radius": 12.0  … プレイヤーが、置く場所からこの距離 (m、水平) の中に来たら現れる。離れると (+ DESPAWN_MARGIN)、戦っていない時に消える
 #   "night_only": true      … 夜 (太陽が地平線の下、18 時〜6 時) だけ現れる。朝になると、戦っていない時に消える
+# 湧き直し (省略できる。省略は 0 = 休むか、復活した時だけ):
+#   "respawn_seconds": 120  … 倒したあと、この秒数が経つと、休まなくても、巣に、また現れる (プレイヤーが、巣から NEST_SAFE_DISTANCE の外にいる時)
 # 敵 (hostile) は、篝火の守り (Bonfire.SAFE_RADIUS) の中には置かない (置く場所が守りの中なら、警告を出して、飛ばす)
 
 const VERSION := 1
@@ -19,6 +21,8 @@ static var ID_PATTERN := RegEx.create_from_string("^[A-Za-z0-9_-]{1,48}\\z")
 # テスト用: true の間は、保存が、途中までしか書けない (容量不足などの再現)
 static var fail_writes := false
 
+const NEST_SAFE_DISTANCE := 30.0  # 巣の湧き直しは、プレイヤーが、巣からこれより離れている時だけ (目の前に、突然現れない)
+const MAX_RESPAWN_SECONDS := 3600.0
 const DESPAWN_MARGIN := 10.0  # trigger_radius より、これだけ遠くへ離れたら、消える (出る・消えるを、境目で繰り返さない)
 
 # 種類 → {"create": ノードを作る関数, "lift": 地面からの持ち上げ (m), "respawn": 倒したあと、休むと現れ直すか (省略は、いいえ),
@@ -82,10 +86,21 @@ static func _validated(raw: Variant, seen: Dictionary) -> Dictionary:
 	var yaw: Variant = raw.get("yaw_deg", 0.0)
 	if not (yaw is float or yaw is int) or not is_finite(float(yaw)):
 		return {}
+	var respawn: Variant = raw.get("respawn_seconds", 0.0)  # 0 は、休むか、復活した時だけ
+	if not (respawn is float or respawn is int) or not is_finite(float(respawn)) or float(respawn) < 0.0 or float(respawn) > MAX_RESPAWN_SECONDS:
+		return {}
 	return {
 		"id": id, "type": type, "east": float(east), "north": float(north), "trigger_radius": float(radius), "night_only": night_only,
-		"yaw_deg": fposmod(float(yaw), 360.0),
+		"yaw_deg": fposmod(float(yaw), 360.0), "respawn_seconds": float(respawn),
 	}
+
+
+# 倒した巣が、湧き直してよいか。倒してから respawn_seconds が経ち (defeated_msec は、倒した時刻 (ミリ秒))、プレイヤーが、巣から遠い時
+static func nest_ready(item: Dictionary, defeated_msec: int, now_msec: int, at: Vector3, player_position: Vector3) -> bool:
+	var seconds: float = item.get("respawn_seconds", 0.0)
+	if seconds <= 0.0:
+		return false
+	return float(now_msec - defeated_msec) / 1000.0 >= seconds and _flat_distance(at, player_position) >= NEST_SAFE_DISTANCE
 
 
 # 置く場所 (世界の中の、水平の位置。高さは 0)。origin はタイルの測量座標での原点、offset はタイルの位置
@@ -182,6 +197,8 @@ static func save(world_id: String, items: Array[Dictionary], directory: String =
 			entry["trigger_radius"] = item.trigger_radius
 		if item.get("night_only", false):
 			entry["night_only"] = true
+		if item.get("respawn_seconds", 0.0) > 0.0:
+			entry["respawn_seconds"] = item.respawn_seconds
 		list.append(entry)
 	var text := JSON.stringify({"version": VERSION, "world_id": world_id, "items": list}, "  ", false) + "\n"
 	DirAccess.make_dir_recursive_absolute(directory)

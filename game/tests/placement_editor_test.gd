@@ -202,6 +202,18 @@ func _initialize() -> void:
 	check(is_equal_approx(found.item.trigger_radius, PlacementEditor.MAX_RADIUS), "上限がある")
 	editor.change_radius(found, -PlacementEditor.MAX_RADIUS)
 
+	# 湧き直しの秒数
+	editor.change_respawn(found, 30.0)
+	editor.change_respawn(found, 30.0)
+	check(is_equal_approx(found.item.respawn_seconds, 60.0), "= で、湧き直しの秒数が増える (60 秒)")
+	editor.change_respawn(found, -500.0)
+	check(is_equal_approx(found.item.respawn_seconds, 0.0), "- で減らしても、0 (休むか、復活した時だけ) より下にならない")
+	editor.change_respawn(found, 9999.0)
+	check(is_equal_approx(found.item.respawn_seconds, PlacementEditor.MAX_RESPAWN), "上限がある")
+	editor.change_respawn(found, -PlacementEditor.MAX_RESPAWN + 90.0)
+	editor.change_respawn({}, 30.0)
+	check(editor.status.contains("ありません") and is_equal_approx(found.item.respawn_seconds, 90.0), "何も見ていなければ、変えない")
+
 	# 消す
 	editor.delete_item(found)
 	check(_placed(scene, "skeleton-2") == null and not tile.items.any(func(i: Dictionary) -> bool: return i.id == "skeleton-2"), "右クリックで、見ているものが、消える (項目も、ノードも)")

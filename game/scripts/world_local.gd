@@ -44,6 +44,7 @@ var editor_enabled := OS.is_debug_build()
 var editing := false  # 配置エディタで編集している間。出る条件による、置く・片付けるは止める
 var editor: PlacementEditor
 var pause_menu: PauseMenu
+var spawner: EnemySpawner  # 夜に、プレイヤーの周りへ湧く敵
 var tree_colliders: TreeColliders  # 木の幹の当たり判定 (プレイヤーの近くの木だけ)
 var auto_quit := true  # 「終了する」で、実際に終了するか。テストでは、終了せずに、選んだことだけを確かめる
 var _pause_was_captured := false
@@ -148,6 +149,9 @@ func _ready() -> void:
 	_update_current(true)
 	_finish_arrival()
 	player.travel_requested.connect(_on_travel_requested)
+	spawner = EnemySpawner.new()
+	add_child(spawner)
+	spawner.setup(self, player)
 	pause_menu = PauseMenu.new()
 	add_child(pause_menu)
 	pause_menu.resumed.connect(_on_pause_resumed)
@@ -230,9 +234,14 @@ func _update_tile_placements(tile: Dictionary, night: bool) -> void:
 	var entry: Dictionary = tile.entry
 	var fires := _fires()
 	for item: Dictionary in tile.items:
-		if tile.skipped.has(item.id) or tile.defeated.has(item.id):
+		if tile.skipped.has(item.id):
 			continue
 		var at := Placements.position_of(item, entry.origin, tile.offset)
+		if tile.defeated.has(item.id):
+			# 倒した巣: 休むか、復活するまでは、現れ直さない。respawn_seconds があれば、その秒数が経ち、プレイヤーが遠ければ、湧き直す
+			if not Placements.nest_ready(item, tile.defeated[item.id], Time.get_ticks_msec(), at, player.global_position):
+				continue
+			tile.defeated.erase(item.id)
 		var node: Variant = tile.placed.get(item.id)
 		if is_instance_valid(node):
 			if _is_calm(node) and Placements.should_leave(item, at, player.global_position, night):
@@ -253,11 +262,11 @@ func _update_tile_placements(tile: Dictionary, night: bool) -> void:
 		_track_defeat(tile, item.id, spawned)
 
 
-# 敵を倒したら、その id を記録する (休む・復活するまで、現れ直さない)。置いた経路 (条件、編集) に関係なく、全ての敵に付ける
+# 敵を倒したら、その id と時刻を記録する (休む・復活するまで、現れ直さない。respawn_seconds があれば、その秒数が経つまで)。置いた経路 (条件、編集) に関係なく、全ての敵に付ける
 func _track_defeat(tile: Dictionary, id: String, node: Node) -> void:
 	if node is Enemy:
 		var defeated: Dictionary = tile.defeated
-		(node as Enemy).defeated.connect(func() -> void: defeated[id] = true)
+		(node as Enemy).defeated.connect(func() -> void: defeated[id] = Time.get_ticks_msec())  # 倒した時刻 (巣の湧き直しに使う)
 
 
 # 片付けてよいか: 敵は、待っている (IDLE) 時だけ。戦っている途中、倒れている途中には、消さない。ほかのものは、いつでも
@@ -281,6 +290,7 @@ func edit_begin() -> void:
 	for tile in _tiles:
 		if tile.has("items"):
 			_edit_show_tile(tile)
+	_freeze_wandering(true)
 
 
 # 編集を終える: 動けるようにして、出る条件に戻す (条件に合わないものは、戦っていなければ、次の確認で片付く)
@@ -325,6 +335,13 @@ func _freeze_placed(frozen: bool) -> void:
 		for node: Variant in tile.get("placed", {}).values():
 			if is_instance_valid(node):
 				(node as Node).process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
+	_freeze_wandering(frozen)
+
+
+# 夜に湧いた敵 (配置のデータにない) も、止める / 動かす。止めないと、編集中も追って、攻撃する
+func _freeze_wandering(frozen: bool) -> void:
+	for node: Node in get_tree().get_nodes_in_group("wandering"):
+		node.process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 
 
 # 読み込んだタイルの篝火

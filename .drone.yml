@@ -156,6 +156,18 @@ steps:
     commands:
       - sh game/tests/run.sh placement_editor_test
 
+  # 夜に、プレイヤーの周りへ湧く敵 (夜だけ、数の上限、場所、種類、プレイヤーを探して来る、昼や遠くで消える、湧かない状況、間隔) の動作テスト
+  - name: enemy-spawner-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh enemy_spawner_test
+
+  # 巣ごとの湧き直し (respawn_seconds。秒数が経ち、プレイヤーが遠ければ、休まなくても、現れ直す) の動作テスト
+  - name: nest-respawn-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh nest_respawn_test
+
   # コントローラーの機種への合わせ方 (機種の判定、ボタンの位置、メニューの決定・取り消し、画面の案内、触った機器の見張り) の動作テスト
   - name: controller-test
     image: barichello/godot-ci:4.7.2

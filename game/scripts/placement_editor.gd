@@ -8,6 +8,7 @@ extends Node
 #   左クリック … 見ている所へ、いまの種類を置く     右クリック … 見ているものを消す
 #   Tab … 種類を替える     Z / C … 向きを回す (見ているものが、あれば、それ。なければ、次に置くものの向き)
 #   N … 見ているものを、夜だけにする / 戻す     [ / ] … 見ているものの、出る距離 (trigger_radius) を減らす / 増やす (0 は、いつもいる)
+#   - / = … 見ているものの、湧き直しの秒数 (respawn_seconds) を、30 秒ずつ減らす / 増やす (0 は、休むか、復活した時だけ)
 #   F3 … 保存 (変えたタイルの、配置のデータを書く)
 
 const TOGGLE_KEY := KEY_F2
@@ -19,6 +20,8 @@ const MIN_SPACING := 1.0  # 置くものどうしの、最も近い間隔 (m)
 const YAW_STEP := 15.0
 const RADIUS_STEP := 5.0
 const MAX_RADIUS := 100.0
+const RESPAWN_STEP := 30.0
+const MAX_RESPAWN := 600.0
 
 var active := false
 var type_index := 0
@@ -254,6 +257,17 @@ func change_radius(found: Dictionary, delta: float) -> void:
 	status = "%s の出る距離: %s" % [item.id, "いつも" if item.trigger_radius <= 0.0 else "%d m" % int(item.trigger_radius)]
 
 
+# 湧き直しの秒数を変える (0 以上。0 は、休むか、復活した時だけ)
+func change_respawn(found: Dictionary, delta: float) -> void:
+	if found.is_empty():
+		status = "見ているものが、ありません"
+		return
+	var item: Dictionary = found.item
+	item["respawn_seconds"] = clampf(item.get("respawn_seconds", 0.0) + delta, 0.0, MAX_RESPAWN)
+	dirty[found.tile.entry.world_id] = true
+	status = "%s の湧き直し: %s" % [item.id, "休むか、復活した時だけ" if item.respawn_seconds <= 0.0 else "%d 秒後" % int(item.respawn_seconds)]
+
+
 # 変えたが、保存していない配置があるか
 func has_unsaved() -> bool:
 	return not dirty.is_empty()
@@ -300,6 +314,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				change_radius(_aimed, -RADIUS_STEP)
 			KEY_BRACKETRIGHT:
 				change_radius(_aimed, RADIUS_STEP)
+			KEY_MINUS:
+				change_respawn(_aimed, -RESPAWN_STEP)
+			KEY_EQUAL:
+				change_respawn(_aimed, RESPAWN_STEP)
 			SAVE_KEY:
 				save()
 			_:
@@ -333,14 +351,15 @@ func _process(_delta: float) -> void:
 func _describe() -> String:
 	var lines: Array[String] = ["[配置エディタ]  F2: 終わる    F3: 保存"]
 	lines.append("置く種類: %s (Tab)    次の向き: %d° (Z/C)" % [selected_type(), int(pending_yaw)])
-	lines.append("左クリック: 置く    右クリック: 消す    N: 夜だけ    [ ]: 出る距離")
+	lines.append("左クリック: 置く    右クリック: 消す    N: 夜だけ    [ ]: 出る距離    - =: 湧き直し")
 	if _aimed.is_empty():
 		lines.append("見ているもの: なし")
 	else:
 		var item: Dictionary = _aimed.item
-		lines.append("見ているもの: %s  向き %d°  %s  出る距離 %s" % [
+		lines.append("見ているもの: %s  向き %d°  %s  出る距離 %s  湧き直し %s" % [
 			item.id, int(item.get("yaw_deg", 0.0)), "夜だけ" if item.get("night_only", false) else "いつも",
-			"いつも" if item.get("trigger_radius", 0.0) <= 0.0 else "%d m" % int(item.trigger_radius)])
+			"いつも" if item.get("trigger_radius", 0.0) <= 0.0 else "%d m" % int(item.trigger_radius),
+			"休む時だけ" if item.get("respawn_seconds", 0.0) <= 0.0 else "%d 秒" % int(item.respawn_seconds)])
 	if not dirty.is_empty():
 		lines.append("未保存の変更があります (F3 で保存)")
 	if status != "":
