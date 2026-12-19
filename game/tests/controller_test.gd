@@ -44,6 +44,8 @@ func _initialize() -> void:
 	check(InputActions.style_of("Nintendo Switch Joy-Con (L/R)") == InputActions.PadStyle.NINTENDO, "Joy-Con (Nintendo Switch) は、Nintendo の配置")
 	check(InputActions.style_of("Nintendo Switch Pro Controller") == InputActions.PadStyle.NINTENDO and InputActions.style_of("Switch Pro Controller") == InputActions.PadStyle.NINTENDO, "Pro Controller も、Nintendo の配置")
 	check(InputActions.style_of("PS5 Controller") == InputActions.PadStyle.PLAYSTATION and InputActions.style_of("Sony DualSense") == InputActions.PadStyle.PLAYSTATION and InputActions.style_of("PS4 Controller") == InputActions.PadStyle.PLAYSTATION, "PlayStation のコントローラーは、PlayStation の配置")
+	check(InputActions.style_of("PS3 Controller") == InputActions.PadStyle.PLAYSTATION and InputActions.style_of("DualSense Wireless Controller") == InputActions.PadStyle.PLAYSTATION and InputActions.style_of("DUALSHOCK 4 Wireless Controller") == InputActions.PadStyle.PLAYSTATION, "PS3 や、DualSense、DUALSHOCK 4 の名前でも、PlayStation の配置")
+	check(InputActions.style_of("Xbox Series X Controller") == InputActions.PadStyle.XBOX and InputActions.style_of("Xbox Wireless Controller") == InputActions.PadStyle.XBOX, "Xbox Series X や Xbox Wireless の名前は、Xbox の配置")
 	check(InputActions.style_of("Xbox 360 Controller") == InputActions.PadStyle.XBOX and InputActions.style_of("") == InputActions.PadStyle.XBOX and InputActions.style_of("謎のコントローラー") == InputActions.PadStyle.XBOX, "Xbox や、分からない名前は、Xbox の配置 (標準)")
 
 	# Xbox の配置: 名前 A = 下、B = 右、X = 左、Y = 上

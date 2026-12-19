@@ -62,7 +62,7 @@ static func style_of(joy_name: String) -> PadStyle:
 	for word in ["nintendo", "switch", "joy-con", "joycon"]:
 		if word in lowered:
 			return PadStyle.NINTENDO
-	for word in ["playstation", "dualsense", "dualshock", "sony", "ps4", "ps5"]:
+	for word in ["playstation", "dualsense", "dualshock", "sony", "ps3", "ps4", "ps5"]:
 		if word in lowered:
 			return PadStyle.PLAYSTATION
 	return PadStyle.XBOX

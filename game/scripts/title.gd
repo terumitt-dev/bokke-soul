@@ -60,8 +60,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# クレジットを開いている間は、Esc で戻る
-	if credits_panel.visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+	# クレジットを開いている間は、取り消し (Esc、コントローラーの B) で戻る
+	if credits_panel.visible and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE)):
 		_hide_credits()
 		get_viewport().set_input_as_handled()
 
