@@ -101,6 +101,12 @@ func _test_title() -> void:
 	title.credits_button.pressed.emit()
 	title.back_button.pressed.emit()
 	check(not title.credits_panel.visible, "「もどる」で閉じる")
+	title.credits_button.pressed.emit()
+	var pad_cancel := InputEventJoypadButton.new()
+	pad_cancel.button_index = JOY_BUTTON_B  # Xbox と PlayStation の配置では、右のボタン (B、○) が取り消し
+	pad_cancel.pressed = true
+	title._unhandled_input(pad_cancel)
+	check(not title.credits_panel.visible and title.credits_button.has_focus(), "コントローラーの取り消し (B) でも閉じて、元のボタンに戻る")
 
 	# 出典がある世界では、隅とクレジットに出る
 	title.apply_credit({"credit": "VIRTUAL SHIZUOKA (静岡県) を加工して作成 / CC BY 4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/"})
