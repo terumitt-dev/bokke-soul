@@ -162,6 +162,12 @@ steps:
     commands:
       - sh game/tests/run.sh enemy_spawner_test
 
+  # 未観測 (NULL) の見た目 (元の素材を引き継ぐ、度合いの更新、元に戻せる、骨格とアニメーションに触らない、敵と配置の種類に繋がる) の動作テスト
+  - name: null-look-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh null_look_test
+
   # 巣ごとの湧き直し (respawn_seconds。秒数が経ち、プレイヤーが遠ければ、休まなくても、現れ直す) の動作テスト
   - name: nest-respawn-test
     image: barichello/godot-ci:4.7.2

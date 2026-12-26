@@ -140,12 +140,12 @@ func _initialize() -> void:
 	check(editor.raycast(Vector3(500.0, 20.0, 500.0), Vector3.DOWN) == null, "地面のない所は、null")
 
 	# 置く
-	check(editor.types() == ["dummy", "skeleton", "skeleton_mage"] and editor.selected_type() == "dummy", "種類は、名前の順。始めは、先頭")
+	check(editor.types() == ["dummy", "skeleton", "skeleton_mage", "skeleton_null"] and editor.selected_type() == "dummy", "種類は、名前の順。始めは、先頭")
 	editor.cycle_type()
 	check(editor.selected_type() == "skeleton", "Tab で、次の種類")
 	editor.cycle_type(-1)
 	editor.cycle_type(-1)
-	check(editor.selected_type() == "skeleton_mage", "Shift + Tab で、前の種類 (先頭から戻ると、最後)")
+	check(editor.selected_type() == "skeleton_null", "Shift + Tab で、前の種類 (先頭から戻ると、最後)")
 	editor.cycle_type()
 	editor.cycle_type()  # dummy → skeleton
 	var tile: Dictionary = world.tile_at(Vector3(45.0, 0.0, -15.0))

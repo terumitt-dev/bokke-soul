@@ -43,6 +43,7 @@ var attack_hit_time := ATTACK_HIT_TIME
 var attack_time := ATTACK_TIME
 var attack_cooldown := ATTACK_COOLDOWN
 var attack_action := "attack_2"  # 攻撃の動き (CharacterModel.ANIMATIONS の名前)
+var null_amount := 0.0  # 未観測 (NULL) の度合い (0〜1)。0 は、ふつうの見た目。0 より大きいと、局所的な欠損と点群化が出る (NullLook)
 
 var health := MAX_HEALTH
 var state := State.IDLE
@@ -81,6 +82,8 @@ func _ready() -> void:
 	character.weapon_parts = []
 	body.add_child(character)
 	character.load_model()
+	if null_amount > 0.0:
+		NullLook.apply(body, null_amount, float(get_instance_id() % 97))  # 個体ごとに、穴の場所をずらす
 
 
 # 見つける相手 (プレイヤー)。グループ "player" の、最初のもの
