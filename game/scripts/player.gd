@@ -80,6 +80,7 @@ func _ready() -> void:
 	prompt.text = _prompt_text(false)
 	prompt.visible = false
 	mouse_captured = true
+	character.external_model_path = CharacterModel.external_path_from_args()  # 起動の引数 --player-model= (手元の GLB。なければ、既定の KayKit)
 	character.load_model()  # 人型のモデル。読み込めなければ、仮のカプセルのまま
 	combat = PlayerCombat.new()
 	combat.name = "Combat"

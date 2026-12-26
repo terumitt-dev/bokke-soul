@@ -5,10 +5,15 @@ extends Node3D
 #
 # 動きの名前は、モデルに入っている動き (AnimationPlayer) の名前。KayKit の動きの名前が、いまの既定。
 # モデルを変えたら、ANIMATIONS の対応を、そのモデルの名前に直す
+#
+# 手元の別モデル (リポジトリに入れない GLB) を、主人公として使う: 起動の引数 --player-model=/絶対パス/model.glb (external_model_path)。
+#   その骨格に合う対応 (CharacterRetarget.PROFILES) があれば、KayKit の動きを、その骨格へ付け替えて (CharacterRetarget)、使う。
+#   読めない、骨格が合わない時は、警告を出して、既定の KayKit のモデルを使う (ゲームは、止まらない)。
 
 const MODEL_PATH := "res://assets/characters/kaykit/Rogue_Hooded.glb"
 const WEAPON_PATH := "res://assets/characters/kaykit/weapons/sword_1handed.gltf"  # 右手に持つ武器
 const HAND_SLOT := "handslot_r"  # モデルの、右手の武器の付け根
+const PLAYER_MODEL_ARG := "--player-model="  # 起動の引数。手元の GLB の場所
 const HEIGHT := 1.8  # 立った時の背の高さ (m)。モデルを、この高さに合わせる (既定)
 const BLEND := 0.15  # 動きの切り替えで、混ぜる時間 (秒)
 
@@ -42,6 +47,7 @@ const LOOPING := ["idle", "walk", "run", "air"]  # くり返す動き。ほか�
 @export var weapon_slot := HAND_SLOT  # 武器の付け根。モデルのノードの名前、または、骨の名前
 @export var height := HEIGHT
 @export var weapon_parts: Array[String] = WEAPON_PARTS  # 最初から付いている武器の部品 (隠す)
+@export var external_model_path := ""  # 手元の GLB の場所 (ディスク上の絶対パス)。あれば、これを読む (上の説明)。空なら、既定のモデル
 
 var model: Node3D  # 読み込んだモデル。なければ null
 var animation_player: AnimationPlayer
@@ -52,8 +58,21 @@ var _action_until := 0.0  # 戦闘の動き (攻撃、回避など) を流して
 var _once_until := 0.0  # 1 回だけの動き (休むなど) を、流している間は、状態の切り替えを待つ。この時刻 (ミリ秒) まで
 
 
-# path のモデルを読み込んで、背の高さを合わせ、正面を -Z (このゲームの前) に向ける。成功したら true
+# 起動の引数 --player-model= の値 (手元の GLB の場所)。なければ、空
+static func external_path_from_args() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with(PLAYER_MODEL_ARG):
+			return arg.trim_prefix(PLAYER_MODEL_ARG)
+	return ""
+
+
+# path のモデルを読み込んで、背の高さを合わせ、正面を -Z (このゲームの前) に向ける。成功したら true。
+# path が空で、external_model_path があれば、そちらを先に試す (読めなければ、既定のモデルに戻る)
 func load_model(path: String = "") -> bool:
+	if path.is_empty() and not external_model_path.is_empty():
+		if _load_external(external_model_path):
+			return true
+		push_warning("手元のモデルを使えなかったので、既定のモデルを使います: " + external_model_path)
 	if path.is_empty():
 		path = model_path
 	if not ResourceLoader.exists(path):
@@ -62,6 +81,12 @@ func load_model(path: String = "") -> bool:
 	if scene == null:
 		return false
 	model = scene.instantiate()
+	_adopt(true)
+	return true
+
+
+# 読み込んだモデル (model) を、この Node の子にして、向き・背の高さ・動き (繰り返し) を整える。own_weapon: 既定の武器の部品を隠して、武器を持たせるか
+func _adopt(own_weapon: bool) -> void:
 	add_child(model)
 	# glTF のモデルは、正面が +Z。このゲームの前は -Z なので、半回転させる
 	model.rotation.y = PI
@@ -73,13 +98,77 @@ func load_model(path: String = "") -> bool:
 			var animation := animation_player.get_animation(ANIMATIONS[key]) if animation_player.has_animation(ANIMATIONS[key]) else null
 			if animation != null:
 				animation.loop_mode = Animation.LOOP_LINEAR if key in LOOPING else Animation.LOOP_NONE
-	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		if mesh.name in weapon_parts:
-			mesh.visible = false
-	attach_weapon()
+	if own_weapon:
+		for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			if mesh.name in weapon_parts:
+				mesh.visible = false
+		attach_weapon()
 	for fallback in get_parent().find_children("Body", "MeshInstance3D", false, false) + get_parent().find_children("Facing", "MeshInstance3D", false, false):
 		fallback.visible = false  # 仮のカプセルは、隠す
+
+
+# 手元の GLB (path) を読んで、KayKit の動きを、その骨格へ付け替えて、使う。成功したら true (model、animation_player が入る)。
+# 武器 (剣、盾) は、その GLB の中にあるものを、そのまま使う (持たせ直さない)
+func _load_external(path: String) -> bool:
+	if not FileAccess.file_exists(path):
+		push_warning("手元のモデルが、見つかりません: " + path)
+		return false
+	var state := GLTFState.new()
+	var document := GLTFDocument.new()
+	if document.append_from_file(path, state) != OK:
+		push_warning("手元のモデルを、読み込めませんでした: " + path)
+		return false
+	var scene := document.generate_scene(state) as Node3D
+	if scene == null:
+		return false
+	var skeletons := scene.find_children("*", "Skeleton3D", true, false)
+	if skeletons.is_empty():
+		push_warning("手元のモデルに、骨格がありません: " + path)
+		scene.free()
+		return false
+	var target_sk: Skeleton3D = skeletons[0]
+	var profile := CharacterRetarget.profile_for(target_sk)
+	if profile.is_empty():
+		push_warning("手元のモデルの骨格が、対応表 (CharacterRetarget.PROFILES) に合いません: " + path)
+		scene.free()
+		return false
+	var players := scene.find_children("*", "AnimationPlayer", true, false)
+	var target_player: AnimationPlayer
+	if players.is_empty():
+		target_player = AnimationPlayer.new()
+		scene.add_child(target_player)
+	else:
+		target_player = players[0]
+	var source_scene := load(MODEL_PATH) as PackedScene  # 動きの元 (KayKit)
+	if source_scene == null:
+		scene.free()
+		return false
+	var source := source_scene.instantiate() as Node3D
+	var source_sk := source.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var source_player := source.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	var names := []
+	for key: String in ANIMATIONS:
+		if not (ANIMATIONS[key] in names):
+			names.append(ANIMATIONS[key])
+	var shown := mesh_scale_of(source)  # 元 (KayKit) が、ゲームで見える大きさの倍率 (腰の水平の移動を、同じ絶対の距離にする)
+	var options := {"horizontal_scale": shown, "grip": CharacterRetarget.grip_for(profile, source, source_sk, scene, target_sk)}
+	var result := CharacterRetarget.bake_all(source_sk, source_player, target_sk, target_player, profile, names, options)
+	source.free()
+	if result.error != "":
+		push_warning("動きを付け替えられませんでした: " + result.error)
+		scene.free()
+		return false
+	if not result.missing.is_empty():
+		push_warning("元のモデルにない動きがあります: " + str(result.missing))
+	model = scene
+	_adopt(false)
 	return true
+
+
+# 元のモデル (KayKit) を、背の高さ (height) に合わせた時の倍率
+func mesh_scale_of(source: Node3D) -> float:
+	var h := CharacterRetarget.mesh_height(source, weapon_parts)
+	return height / h if h > 0.0 else 1.0
 
 
 # 右手の付け根 (HAND_SLOT) に、武器を持たせる。読み込めない、付け根がなければ、false

@@ -162,6 +162,12 @@ steps:
     commands:
       - sh game/tests/run.sh enemy_spawner_test
 
+  # 動きの付け替え (向きを揃えてから差分を掛ける、腰の移動、手の補正、KayKit 同士の再現) と、手元のモデルの読み込み (読めない時は既定に戻る) の動作テスト
+  - name: character-retarget-test
+    image: barichello/godot-ci:4.7.2
+    commands:
+      - sh game/tests/run.sh character_retarget_test
+
   # 巣ごとの湧き直し (respawn_seconds。秒数が経ち、プレイヤーが遠ければ、休まなくても、現れ直す) の動作テスト
   - name: nest-respawn-test
     image: barichello/godot-ci:4.7.2
