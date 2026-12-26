@@ -47,6 +47,34 @@ func _rig() -> Dictionary:
 	return {"model": model, "skeleton": skeleton, "player": player}
 
 
+# 脚だけの合成骨格 (腰 → 腿 → すね → 足)。骨の y 軸は、下を向く。足首の高さ = hip_y - 2 * length。足の骨は、foot_tilt 度だけ傾く
+func _leg_rig(prefix: String, length: float, hip_y: float, foot_tilt_deg: float) -> Dictionary:
+	var rig := _rig()
+	var sk: Skeleton3D = rig.skeleton
+	var r := _bone(sk, prefix + "root", -1, Transform3D.IDENTITY)
+	var hip := _bone(sk, prefix + "hip", r, Transform3D(Basis.IDENTITY, Vector3(0, hip_y, 0)))
+	var thigh := _bone(sk, prefix + "thigh", hip, Transform3D(Basis(Vector3.RIGHT, PI), Vector3.ZERO))
+	var shin := _bone(sk, prefix + "shin", thigh, Transform3D(Basis.IDENTITY, Vector3(0, length, 0)))
+	var foot := _bone(sk, prefix + "foot", shin, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(foot_tilt_deg)), Vector3(0, length, 0)))
+	return {"rig": rig, "sk": sk, "player": rig.player, "hip": hip, "thigh": thigh, "shin": shin, "foot": foot}
+
+
+# 位置と回転の、2 つのキー (t = 0、1) の動き。rotations: {骨の名前: [t0 の回転 (Basis), t1 の回転 (Basis)]}。hip: 腰の名前、hip_positions: [t0, t1]
+func _two_key(rotations: Dictionary, hip: String, hip_positions: Array) -> Animation:
+	var animation := Animation.new()
+	animation.length = 1.0
+	for bone: String in rotations:
+		var t := animation.add_track(Animation.TYPE_ROTATION_3D)
+		animation.track_set_path(t, NodePath("Skeleton3D:" + bone))
+		animation.rotation_track_insert_key(t, 0.0, (rotations[bone][0] as Basis).get_rotation_quaternion())
+		animation.rotation_track_insert_key(t, 1.0, (rotations[bone][1] as Basis).get_rotation_quaternion())
+	var p := animation.add_track(Animation.TYPE_POSITION_3D)
+	animation.track_set_path(p, NodePath("Skeleton3D:" + hip))
+	animation.position_track_insert_key(p, 0.0, hip_positions[0])
+	animation.position_track_insert_key(p, 1.0, hip_positions[1])
+	return animation
+
+
 # y 軸が direction を向く基底 (z 軸まわりの回転。direction は、xy 平面の中)
 func _basis_y_to(direction: Vector3) -> Basis:
 	return Basis(Quaternion(Vector3.UP, direction.normalized()))
@@ -143,6 +171,46 @@ func _init() -> void:
 	var source_pose := CharacterRetarget.pose_at(s_sk, raise, 1.0)
 	check(_near(same_pose[q_arm].basis.y, source_pose[s_arm].basis.y) and _near(same_pose[q_arm].origin, source_pose[s_arm].origin), "同じ骨格への付け替えは、元の姿勢をそのまま再現する (腕の向きと位置)")
 
+	# ============ 脚: 足を地面につけたまま膝を曲げる、足の向きを揃えない、沈み止め ============
+	# 元: 脚の長さ 0.5 + 0.5、腰の高さ 1.1 (足首 0.1)、足の傾き 46°。先: 脚 1.1 + 1.1、腰 2.3 (足首 0.1)、足の傾き 21°
+	var leg_source := _leg_rig("s_", 0.5, 1.1, 46.0)
+	var leg_target := _leg_rig("t_", 1.1, 2.3, 21.0)
+	var thigh_rest := Basis(Vector3.RIGHT, PI)
+	# しゃがむ: 腿を前へ 60°、すねを後ろへ 60° (膝が前へ出る)。足首は、腰の真下のまま。腰が 0.5 下がる (足首の高さは、変わらない)
+	var crouch := _two_key({
+		"s_thigh": [thigh_rest, Basis(Vector3.RIGHT, deg_to_rad(-60.0)) * thigh_rest],
+		"s_shin": [Basis.IDENTITY, Basis(Vector3.RIGHT, deg_to_rad(120.0))],
+	}, "s_hip", [Vector3(0, 1.1, 0), Vector3(0, 0.6, 0)])
+	# 腰だけ 0.6 下がる (脚は、まっすぐのまま): 元でも、足は埋まる動き
+	var dip := _two_key({}, "s_hip", [Vector3(0, 1.1, 0), Vector3(0, 0.5, 0)])
+	# 腰だけ 0.2 上がる (跳ぶ): 足は、浮く
+	var rise := _two_key({}, "s_hip", [Vector3(0, 1.1, 0), Vector3(0, 1.3, 0)])
+	var leg_library := AnimationLibrary.new()
+	leg_library.add_animation("crouch", crouch)
+	leg_library.add_animation("dip", dip)
+	leg_library.add_animation("rise", rise)
+	(leg_source.player as AnimationPlayer).add_animation_library("", leg_library)
+	var leg_bones := {"t_hip": "s_hip", "t_thigh": "s_thigh", "t_shin": "s_shin", "t_foot": "s_foot"}
+	var stance_profile := {"bones": leg_bones, "hip": "t_hip", "stance": "t_foot", "keep_rest": ["t_foot"]}
+	var leg_result := CharacterRetarget.bake_all(leg_source.sk, leg_source.player, leg_target.sk, leg_target.player, stance_profile, ["crouch"])
+	check(leg_result.error == "", "脚の付け替えが成功する")
+	var crouched := CharacterRetarget.pose_at(leg_target.sk, (leg_target.player as AnimationPlayer).get_animation("crouch"), 1.0)
+	check(absf(crouched[leg_target.foot].origin.y - 0.1) < 0.01, "足を地面につけたまま膝を曲げても、足首の高さは変わらない (腰の縦の拡大は、腰から足首までの脚の長さの比。足首 %.3f)" % crouched[leg_target.foot].origin.y)
+	var rest_pose := CharacterRetarget.pose_at(leg_target.sk, (leg_target.player as AnimationPlayer).get_animation("crouch"), 0.0)
+	var target_foot_rest := CharacterRetarget.rest_globals(leg_target.sk)[leg_target.foot].basis.orthonormalized().y
+	check(_near(rest_pose[leg_target.foot].basis.orthonormalized().y, target_foot_rest, 0.001), "足の向きは、元に揃えず、先自身のレストのまま (足先が、地面に刺さらない)")
+
+	# 沈み止め (sole): 足裏が地面より下に沈むコマは、腰を持ち上げる。浮く側は、触らない
+	var ground_profile := stance_profile.duplicate(true)
+	ground_profile["sole"] = {"feet": ["t_foot"], "points": [Vector3(0, 0, -0.07), Vector3(0, 0, 0.2)]}
+	CharacterRetarget.bake_all(leg_source.sk, leg_source.player, leg_target.sk, leg_target.player, ground_profile, ["dip", "rise"])
+	var dipped := CharacterRetarget.pose_at(leg_target.sk, (leg_target.player as AnimationPlayer).get_animation("dip"), 1.0)
+	check(absf(dipped[leg_target.foot].origin.y - 0.1) < 0.001, "沈み止め: 腰が下がって足が埋まるコマは、腰を持ち上げて、足を地面に戻す (足首 %.3f)" % dipped[leg_target.foot].origin.y)
+	var rose := CharacterRetarget.pose_at(leg_target.sk, (leg_target.player as AnimationPlayer).get_animation("rise"), 1.0)
+	check(absf(rose[leg_target.foot].origin.y - (0.1 + 0.2 * 2.2)) < 0.001, "沈み止め: 浮く側 (跳ぶ) には、触らない (足首は、拡大した分だけ上がる。%.3f)" % rose[leg_target.foot].origin.y)
+	var dip_start := CharacterRetarget.pose_at(leg_target.sk, (leg_target.player as AnimationPlayer).get_animation("dip"), 0.0)
+	check(absf(dip_start[leg_target.foot].origin.y - 0.1) < 0.001, "沈み止め: 沈まないコマは、そのまま (レストの足首)")
+
 	# ============ KayKit → KayKit (実データ。41 本の骨) ============
 	var kay_a := (load(KAYKIT) as PackedScene).instantiate() as Node3D
 	var kay_b := (load(KAYKIT) as PackedScene).instantiate() as Node3D
@@ -187,6 +255,47 @@ func _init() -> void:
 	check(_near(opposite * Vector3(0, 0, -1), Vector3(0, 0, 1), 0.0001), "手の補正: 真逆の向きでも、壊れず、正しく回る")
 	var opposite_x := CharacterRetarget.grip_basis(Vector3(1, 0, 0), Vector3(-1, 0, 0), Basis.IDENTITY)
 	check(_near(opposite_x * Vector3(-1, 0, 0), Vector3(1, 0, 0), 0.0001), "手の補正: 真逆の向き (x 軸) でも、正しく回る")
+	# 刃のひねり (刃の平らな面の向き)。元: 刃は +z、平らな面の法線は y (薄いのは y)。先: 刃は -y、薄いのは x (幅は z)
+	var source_blade_vertices := PackedVector3Array()
+	for x in [-0.05, 0.05]:
+		for y in [-0.005, 0.005]:
+			for z in [0.0, 1.0]:
+				source_blade_vertices.append(Vector3(x, y, z))
+	var target_blade_vertices := PackedVector3Array()
+	for x in [-0.005, 0.005]:
+		for z in [-0.05, 0.05]:
+			for y in [0.0, -1.0]:
+				target_blade_vertices.append(Vector3(x, y, z))
+	var source_normal := CharacterRetarget.flat_normal(source_blade_vertices, Vector3(0, 0, 1))
+	var target_normal := CharacterRetarget.flat_normal(target_blade_vertices, Vector3(0, -1, 0))
+	check(absf(source_normal.dot(Vector3.UP)) > 0.999 and absf(target_normal.dot(Vector3.RIGHT)) > 0.999, "刃の平らな面の法線: 刃に垂直な平面で、一番薄い方向 (表裏は問わない)")
+	check(CharacterRetarget.flat_normal(PackedVector3Array([Vector3.ZERO, Vector3.ONE]), Vector3(0, 0, 1)) == Vector3.ZERO, "刃の平らな面の法線: 頂点が少なければ、ゼロ")
+	var twisted := CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY, source_normal, target_normal)
+	check(_near(twisted * Vector3(0, -1, 0), Vector3(0, 0, 1), 0.0001), "ひねりの補正でも、刃の向きは、元と同じ")
+	check(absf((twisted * target_normal).dot(Vector3.UP)) > 0.999, "ひねりの補正: 刃の平らな面の向きも、元と同じになる (刃が、寝ない)")
+	# 法線の表裏は、決まらない (刃は、表裏が同じ形)。どちらを渡しても、小さい方の回転で、平らな面が揃う (刃を、ひっくり返さない)
+	var swing_only := CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY)
+	var tilted := Vector3(cos(deg_to_rad(30.0)), 0.0, sin(deg_to_rad(30.0)))  # 先の法線を 30° 傾ける (ちょうど 90° の境目を、避ける)
+	var small_both := true
+	var aligned_both := true
+	for flip in [1.0, -1.0]:
+		var flipped := CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY, source_normal * flip, tilted)
+		var extra_angle := (flipped * swing_only.inverse()).get_rotation_quaternion().get_angle()
+		small_both = small_both and rad_to_deg(extra_angle) <= 90.01
+		aligned_both = aligned_both and absf((flipped * tilted).dot(source_normal)) > 0.999
+	check(small_both and aligned_both, "ひねりの補正: 元の法線の表裏が逆でも、平らな面が揃い、追加の回転は 90° 以下 (刃を、ひっくり返さない)")
+	var untwisted := CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY)
+	check(absf((untwisted * target_normal).dot(Vector3.UP)) < 0.5, "(確認) 法線を渡さなければ、刃は、ひねりがずれたまま (補正の効果を、見分けられる)")
+	# 手首の曲げ: 刃 (前 = +z) を、前腕の延長 (肘から手へ。右手は -x) へ近づける。腕の軸まわりに回す (前腕のひねり) のではない
+	var blade_forward := Vector3(0, 0, 1)
+	var forearm_right := Vector3(-1, 0, 0)
+	var bent := CharacterRetarget.grip_pitch(45.0, blade_forward, forearm_right)
+	check(_near(bent * blade_forward, Vector3(-sin(deg_to_rad(45.0)), 0, cos(deg_to_rad(45.0))), 0.0001), "手首の曲げ: 刃が、前腕の延長の向きへ、指定した角度だけ近づく")
+	check(_near(bent * forearm_right.cross(blade_forward).normalized(), forearm_right.cross(blade_forward).normalized(), 0.0001), "手首の曲げ: 刃と腕の両方に垂直な軸まわりの回転 (その軸は、動かない)")
+	check(CharacterRetarget.grip_pitch(0.0, blade_forward, forearm_right) == Basis.IDENTITY, "手首の曲げ: 0 度は、補正なし")
+	check(CharacterRetarget.grip_pitch(45.0, blade_forward, blade_forward) == Basis.IDENTITY, "手首の曲げ: 刃と腕が平行なら、軸が決まらないので、補正なし (壊れない)")
+	var forearm_left := Vector3(1, 0, 0)
+	check(_near(CharacterRetarget.grip_pitch(45.0, blade_forward, forearm_left) * blade_forward, Vector3(sin(deg_to_rad(45.0)), 0, cos(deg_to_rad(45.0))), 0.0001), "手首の曲げ: 腕の向きが逆 (左手) でも、前腕の延長へ近づく")
 	var vertices := PackedVector3Array([Vector3(0, 0, 0.1), Vector3(0, 0, 1.0), Vector3(0.2, 0, 0.3)])
 	check(_near(CharacterRetarget.blade_direction(vertices, Vector3.ZERO), Vector3(0, 0, 1)), "刃の向き: 握りから一番遠い頂点へ")
 	check(CharacterRetarget.blade_direction(PackedVector3Array(), Vector3.ZERO) == Vector3.ZERO, "刃の向き: 頂点がなければ、ゼロ")
