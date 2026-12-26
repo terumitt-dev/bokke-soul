@@ -30,8 +30,19 @@ const DESPAWN_MARGIN := 10.0  # trigger_radius より、これだけ遠くへ離
 static var TYPES := {
 	"skeleton": {"create": func() -> Node3D: return Enemy.new(), "lift": 0.05, "respawn": true, "hostile": true},  # 倒しても、休むと、また現れる
 	"skeleton_mage": {"create": func() -> Node3D: return SkeletonMage.new(), "lift": 0.05, "respawn": true, "hostile": true},  # 魔法使い。離れた所から、魔法を放つ
+	"skeleton_null": {"create": func() -> Node3D: return _null_skeleton(), "lift": 0.05, "respawn": true, "hostile": true},  # 未観測 (NULL) の骸骨剣士。体の一部が、欠損・点群化する
 	"dummy": {"create": func() -> Node3D: return TrainingDummy.new(), "lift": 0.0},
 }
+
+
+# 未観測 (NULL) の骸骨剣士。ふつうの剣士と同じ強さで、見た目だけ、体の一部が欠損・点群化する
+const NULL_SKELETON_AMOUNT := 0.85
+
+
+static func _null_skeleton() -> Enemy:
+	var enemy := Enemy.new()
+	enemy.null_amount = NULL_SKELETON_AMOUNT
+	return enemy
 
 
 # 世界の配置を読む。使えない項目 (種類が不明、id が不正・重複、場所が数でない) は、警告を出して、飛ばす。
