@@ -20,6 +20,7 @@ extends RefCounted
 # 元の動きは、Animation のトラックから、直接読む (FK で姿勢を作る)。ノードが場面の木に入っていなくても、動く。
 
 const FPS := 30.0
+const ISOTROPIC_RATIO := 1.5  # 刃に垂直な平面で、頂点の広がり (分散) の、大きい方 ÷ 小さい方が、これ未満なら、薄い方向がない (flat_normal)
 
 # 放浪者 (手元の GLB。pilgrim_game_v2.glb) の対応。"bones": 先の骨 → 元 (KayKit) の骨
 const WANDERER := {
@@ -151,7 +152,8 @@ static func _rest_global(skeleton: Skeleton3D, i: int, out: Array[Transform3D], 
 
 # 骨の向き (骨の y 軸。モデル空間)
 static func _direction(transform: Transform3D) -> Vector3:
-	return transform.basis.orthonormalized().y.normalized()
+	var y := transform.basis.orthonormalized().y
+	return y.normalized() if y.length() > 0.5 else Vector3.UP  # 縮退した基底 (拡大がゼロなど) では、上向きとみなす
 
 
 # 先の骨 → 骨の向きを、元に揃える回転 (モデル空間)
@@ -167,7 +169,7 @@ static func _alignment(pairs: Dictionary, source_rest: Array[Transform3D], targe
 	return fix
 
 
-# 腰の縦の移動の拡大: 腰から足首までの高さの比 (足 stance が指定されていて、足首が腰より低ければ)。なければ、腰の高さの比
+# 腰の縦の移動の拡大: 腰から足首までの高さ (脚の長さ) の比 (足 stance が指定されていて、足首が腰より低ければ)。なければ、腰の高さの比 (足首の高さの比が分からないため)
 static func _leg_ratio(profile: Dictionary, pairs: Dictionary, source_rest: Array[Transform3D], target_rest: Array[Transform3D], target_sk: Skeleton3D, hip_target: int, hip_source: int) -> float:
 	var hip_ratio: float = target_rest[hip_target].origin.y / maxf(source_rest[hip_source].origin.y, 0.0001)
 	var foot_target := target_sk.find_bone(profile.get("stance", ""))
@@ -183,6 +185,8 @@ static func _leg_ratio(profile: Dictionary, pairs: Dictionary, source_rest: Arra
 
 # a の向きを b の向きへ回す、最短の回転。真逆の時は、a に垂直な軸で、半回転する
 static func _rotation_between(a: Vector3, b: Vector3) -> Basis:
+	if a.length() < 0.5 or b.length() < 0.5:
+		return Basis.IDENTITY  # 向きが分からない (ゼロのベクトル)。回さない
 	if a.dot(b) > -0.9999:
 		return Basis(Quaternion(a, b))
 	var axis := a.cross(Vector3.UP)
@@ -276,8 +280,12 @@ static func _bake(source_sk: Skeleton3D, source: Animation, target_sk: Skeleton3
 				out.rotation_track_insert_key(rotation_tracks[i], time, local_basis.orthonormalized().get_rotation_quaternion())
 			target_global[i] = parent_basis * local_basis
 		var offset := source_pose[hip_source].origin - source_rest[hip_source].origin
-		var hip_position := target_sk.get_bone_rest(hip_target).origin + Vector3(offset.x * horizontal, offset.y * ratio, offset.z * horizontal)
-		hip_position.y += _ground_lift(target_sk, target_global, hip_target, hip_position, sole)
+		var model_offset := Vector3(offset.x * horizontal, offset.y * ratio, offset.z * horizontal)  # モデル空間の移動
+		# 腰の位置は、親から見た座標で持つ。親の骨に回転や拡大がある骨格 (Blender 由来の root 骨など) でも、モデル空間で、その移動になるように、親の基底で戻す
+		var hip_parent := target_sk.get_bone_parent(hip_target)
+		var to_local: Basis = (target_global[hip_parent] if hip_parent >= 0 else Basis.IDENTITY).inverse()
+		var hip_position := target_sk.get_bone_rest(hip_target).origin + to_local * model_offset
+		hip_position += to_local * Vector3(0.0, _ground_lift(target_sk, target_global, hip_target, hip_position, sole), 0.0)
 		out.position_track_insert_key(position_track, time, hip_position)
 	return out
 
@@ -354,6 +362,13 @@ static func flat_normal(vertices: PackedVector3Array, blade: Vector3) -> Vector3
 		xx += x * x
 		xy += x * y
 		yy += y * y
+	# 広がりが、ほぼ等方 (丸い断面、頂点が少ない) だと、薄い方向が決まらない (任意の向きに、ひねりを補正してしまう)。固有値の比で判定して、ゼロを返す
+	var half_sum := 0.5 * (xx + yy)
+	var spread := sqrt(0.25 * (xx - yy) * (xx - yy) + xy * xy)
+	var big := half_sum + spread
+	var small := half_sum - spread
+	if big <= 0.0 or small * ISOTROPIC_RATIO > big:
+		return Vector3.ZERO
 	var major := 0.5 * atan2(2.0 * xy, xx - yy)  # 広がりが最大の方向 (幅の方向)
 	var minor := major + PI / 2.0
 	return (axis_u * cos(minor) + axis_v * sin(minor)).normalized()
@@ -427,6 +442,8 @@ static func grip_for(profile: Dictionary, source_root: Node3D, source_sk: Skelet
 	# 元の剣の頂点: 剣のルートから見たメッシュの変換 × 握りの骨のレストの変換 (握りの骨の上に、剣が付く)
 	var source_vertices := PackedVector3Array()
 	for mesh: MeshInstance3D in weapon.find_children("*", "MeshInstance3D", true, false):
+		if mesh.mesh == null:
+			continue
 		var to_slot := source_rest[source_slot] * chain(mesh, weapon)
 		for surface in mesh.mesh.get_surface_count():
 			for v: Vector3 in mesh.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
@@ -441,19 +458,23 @@ static func grip_for(profile: Dictionary, source_root: Node3D, source_sk: Skelet
 		return Basis.IDENTITY
 	var fix := _alignment(pairs, source_rest, target_rest, profile.get("keep_rest", []), target_sk)
 	var aligned := grip_basis(source_blade, target_blade, fix[target_hand], flat_normal(source_vertices, source_blade), flat_normal(target_vertices, target_blade))
-	var source_hand := _bone_pairs(source_sk, target_sk, profile)[target_hand] as int
+	var source_hand: int = pairs[target_hand]
 	return grip_pitch(float(grip.get("pitch_deg", 0.0)), source_blade, _direction(source_rest[source_hand])) * aligned
 
 
 # 手首の曲げ: 刃 (blade) を、前腕の延長の向き (arm: 肘から手へ) へ、degrees 度だけ近づける回転 (モデル空間。元の T ポーズの基準で考える)。
 # 元 (KayKit) の握りは、刃が握りから、腕に直角に向く。頭の大きいキャラクターでは自然だが、等身の高い体では、待機で、剣を前へ突き出す構えになる。
 # 曲げると、待機 (腕を下げた姿勢) で、剣先が下がる (動きの中でも、手首を曲げた角度として、同じだけ曲がる)。
-# 軸は、刃と腕の両方に垂直な向き (腕の軸まわりに回すと、前腕のひねりになり、刃は、向きを変えるだけで、下がらない)。刃と腕が平行なら、補正なし
+# 軸は、刃と腕の両方に垂直な向き (腕の軸まわりに回すと、前腕のひねりになり、刃は、向きを変えるだけで、下がらない)。刃と腕が平行なら、補正なし。
+# 刃と腕の間の角度より大きくは曲げない (通り越すと、刃が、腕の向きを過ぎて、反対側へ回ってしまう)
 static func grip_pitch(degrees: float, blade: Vector3, arm: Vector3) -> Basis:
 	var axis := blade.cross(arm)
 	if is_zero_approx(degrees) or axis.length() < 0.01:
 		return Basis.IDENTITY
-	return Basis(axis.normalized(), deg_to_rad(degrees))
+	var amount := degrees
+	if degrees > 0.0:
+		amount = minf(degrees, rad_to_deg(blade.angle_to(arm)))  # 刃と腕の間の角度より、大きくは曲げない (腕の向きを、通り越さない)
+	return Basis(axis.normalized(), deg_to_rad(amount))
 
 
 # モデル (root) の背の高さ (メッシュの箱の、上と下の差)。skip の名前のメッシュは、数えない。場面の木に入っていなくてもよい

@@ -54,13 +54,19 @@ var animation_player: AnimationPlayer
 var state := ""  # いま流している状態
 
 var weapon: Node3D  # 右手に持っている武器。なければ null
+var last_horizontal_scale := 1.0  # 手元のモデルへ付け替えた時の、腰の水平の移動の倍率 (テスト用)
 var _action_until := 0.0  # 戦闘の動き (攻撃、回避など) を流している間は、状態の切り替えを待つ。この時刻 (ミリ秒) まで
 var _once_until := 0.0  # 1 回だけの動き (休むなど) を、流している間は、状態の切り替えを待つ。この時刻 (ミリ秒) まで
 
 
 # 起動の引数 --player-model= の値 (手元の GLB の場所)。なければ、空
 static func external_path_from_args() -> String:
-	for arg in OS.get_cmdline_user_args():
+	return path_from_args(OS.get_cmdline_user_args())
+
+
+# 引数の一覧 (args) から、--player-model= の値 (最初のもの)。なければ、空。値に = が含まれていてもよい
+static func path_from_args(args: PackedStringArray) -> String:
+	for arg in args:
 		if arg.begins_with(PLAYER_MODEL_ARG):
 			return arg.trim_prefix(PLAYER_MODEL_ARG)
 	return ""
@@ -108,6 +114,7 @@ func _adopt(own_weapon: bool) -> void:
 
 
 # 手元の GLB (path) を読んで、KayKit の動きを、その骨格へ付け替えて、使う。成功したら true (model、animation_player が入る)。
+# 失敗した時 (読めない、骨格がない、対応表に合わない、元のモデルが使えない) は、作ったノードを全て解放して、false (model は、触らない)。
 # 武器 (剣、盾) は、その GLB の中にあるものを、そのまま使う (持たせ直さない)
 func _load_external(path: String) -> bool:
 	if not FileAccess.file_exists(path):
@@ -118,8 +125,12 @@ func _load_external(path: String) -> bool:
 	if document.append_from_file(path, state) != OK:
 		push_warning("手元のモデルを、読み込めませんでした: " + path)
 		return false
-	var scene := document.generate_scene(state) as Node3D
+	var generated := document.generate_scene(state)
+	var scene := generated as Node3D
 	if scene == null:
+		push_warning("手元のモデルから、場面を作れませんでした: " + path)
+		if generated != null:
+			generated.free()  # Node3D でないルート。解放する
 		return false
 	var skeletons := scene.find_children("*", "Skeleton3D", true, false)
 	if skeletons.is_empty():
@@ -141,17 +152,26 @@ func _load_external(path: String) -> bool:
 		target_player = players[0]
 	var source_scene := load(MODEL_PATH) as PackedScene  # 動きの元 (KayKit)
 	if source_scene == null:
+		push_warning("動きの元のモデルを、読み込めません: " + MODEL_PATH)
 		scene.free()
 		return false
 	var source := source_scene.instantiate() as Node3D
-	var source_sk := source.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var source_player := source.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	var source_skeletons := source.find_children("*", "Skeleton3D", true, false) if source != null else []
+	var source_players := source.find_children("*", "AnimationPlayer", true, false) if source != null else []
+	if source_skeletons.is_empty() or source_players.is_empty():
+		push_warning("動きの元のモデルに、骨格か動きがありません: " + MODEL_PATH)
+		if source != null:
+			source.free()
+		scene.free()
+		return false
+	var source_sk := source_skeletons[0] as Skeleton3D
+	var source_player := source_players[0] as AnimationPlayer
 	var names := []
 	for key: String in ANIMATIONS:
 		if not (ANIMATIONS[key] in names):
 			names.append(ANIMATIONS[key])
-	var shown := mesh_scale_of(source)  # 元 (KayKit) が、ゲームで見える大きさの倍率 (腰の水平の移動を、同じ絶対の距離にする)
-	var options := {"horizontal_scale": shown, "grip": CharacterRetarget.grip_for(profile, source, source_sk, scene, target_sk)}
+	last_horizontal_scale = horizontal_scale_for(mesh_scale_of(source), mesh_scale_of(scene))
+	var options := {"horizontal_scale": last_horizontal_scale, "grip": CharacterRetarget.grip_for(profile, source, source_sk, scene, target_sk)}
 	var result := CharacterRetarget.bake_all(source_sk, source_player, target_sk, target_player, profile, names, options)
 	source.free()
 	if result.error != "":
@@ -165,10 +185,16 @@ func _load_external(path: String) -> bool:
 	return true
 
 
-# 元のモデル (KayKit) を、背の高さ (height) に合わせた時の倍率
-func mesh_scale_of(source: Node3D) -> float:
-	var h := CharacterRetarget.mesh_height(source, weapon_parts)
+# モデルを、背の高さ (height) に合わせた時の倍率 (_fit_height と同じ測り方)。高さが測れなければ 1
+func mesh_scale_of(node: Node3D) -> float:
+	var h := CharacterRetarget.mesh_height(node, weapon_parts)
 	return height / h if h > 0.0 else 1.0
+
+
+# 腰の水平の移動の倍率: 元 (KayKit) がゲームで見える大きさ (source_scale) の「絶対の距離」にする。
+# 先のモデルも、同じ背の高さへ拡大縮小される (target_scale) ので、その分を打ち消す (先の骨格の単位が m でなくても、元と同じ距離になる)
+static func horizontal_scale_for(source_scale: float, target_scale: float) -> float:
+	return source_scale / target_scale if target_scale > 0.0 else source_scale
 
 
 # 右手の付け根 (HAND_SLOT) に、武器を持たせる。読み込めない、付け根がなければ、false

@@ -48,11 +48,13 @@ func _rig() -> Dictionary:
 
 
 # 脚だけの合成骨格 (腰 → 腿 → すね → 足)。骨の y 軸は、下を向く。足首の高さ = hip_y - 2 * length。足の骨は、foot_tilt 度だけ傾く
-func _leg_rig(prefix: String, length: float, hip_y: float, foot_tilt_deg: float) -> Dictionary:
+func _leg_rig(prefix: String, length: float, hip_y: float, foot_tilt_deg: float, tilted_root := false) -> Dictionary:
 	var rig := _rig()
 	var sk: Skeleton3D = rig.skeleton
-	var r := _bone(sk, prefix + "root", -1, Transform3D.IDENTITY)
-	var hip := _bone(sk, prefix + "hip", r, Transform3D(Basis.IDENTITY, Vector3(0, hip_y, 0)))
+	# tilted_root: 腰の親 (root 骨) が、x 軸まわりに -90° 回っていて、腰が、それを打ち消す (Blender 由来の骨格に、よくある形)。腰のモデル空間の姿勢は、同じ
+	var root_basis := Basis(Vector3.RIGHT, -PI / 2.0) if tilted_root else Basis.IDENTITY
+	var r := _bone(sk, prefix + "root", -1, Transform3D(root_basis, Vector3.ZERO))
+	var hip := _bone(sk, prefix + "hip", r, Transform3D(root_basis.inverse(), root_basis.inverse() * Vector3(0, hip_y, 0)))
 	var thigh := _bone(sk, prefix + "thigh", hip, Transform3D(Basis(Vector3.RIGHT, PI), Vector3.ZERO))
 	var shin := _bone(sk, prefix + "shin", thigh, Transform3D(Basis.IDENTITY, Vector3(0, length, 0)))
 	var foot := _bone(sk, prefix + "foot", shin, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(foot_tilt_deg)), Vector3(0, length, 0)))
@@ -211,6 +213,17 @@ func _init() -> void:
 	var dip_start := CharacterRetarget.pose_at(leg_target.sk, (leg_target.player as AnimationPlayer).get_animation("dip"), 0.0)
 	check(absf(dip_start[leg_target.foot].origin.y - 0.1) < 0.001, "沈み止め: 沈まないコマは、そのまま (レストの足首)")
 
+	# 腰の親の骨が回転している骨格 (root 骨が x 軸まわりに -90°): 腰の移動と持ち上げは、モデル空間で、同じ結果になる
+	var rooted := _leg_rig("t_", 1.1, 2.3, 21.0, true)
+	CharacterRetarget.bake_all(leg_source.sk, leg_source.player, rooted.sk, rooted.player, stance_profile, ["crouch"])
+	CharacterRetarget.bake_all(leg_source.sk, leg_source.player, rooted.sk, rooted.player, ground_profile, ["dip", "rise"])
+	var tilted_crouch := CharacterRetarget.pose_at(rooted.sk, (rooted.player as AnimationPlayer).get_animation("crouch"), 1.0)
+	var tilted_dip := CharacterRetarget.pose_at(rooted.sk, (rooted.player as AnimationPlayer).get_animation("dip"), 1.0)
+	var tilted_rise := CharacterRetarget.pose_at(rooted.sk, (rooted.player as AnimationPlayer).get_animation("rise"), 1.0)
+	check(absf(tilted_crouch[rooted.foot].origin.y - 0.1) < 0.01 and absf(tilted_crouch[rooted.foot].origin.x) < 0.001 and absf(tilted_crouch[rooted.foot].origin.z) < 0.001, "親の骨が回転していても、腰の縦の移動が、モデル空間の縦になる (足首 %.3f)" % tilted_crouch[rooted.foot].origin.y)
+	check(absf(tilted_dip[rooted.foot].origin.y - 0.1) < 0.001 and absf(tilted_dip[rooted.foot].origin.x) < 0.001 and absf(tilted_dip[rooted.foot].origin.z) < 0.001, "親の骨が回転していても、沈み止めの持ち上げが、モデル空間の縦になる (足首 %.3f。横にずれない)" % tilted_dip[rooted.foot].origin.y)
+	check(absf(tilted_rise[rooted.foot].origin.y - (0.1 + 0.2 * 2.2)) < 0.001, "親の骨が回転していても、浮く側は、触らない (足首 %.3f)" % tilted_rise[rooted.foot].origin.y)
+
 	# ============ KayKit → KayKit (実データ。41 本の骨) ============
 	var kay_a := (load(KAYKIT) as PackedScene).instantiate() as Node3D
 	var kay_b := (load(KAYKIT) as PackedScene).instantiate() as Node3D
@@ -220,12 +233,21 @@ func _init() -> void:
 	var sk_b := kay_b.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	var player_a := kay_a.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
 	var player_b := kay_b.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	# 同じ PackedScene から作ったノードは、アニメーションのライブラリ (資源) を共有する。出力側 (kay_b) は、空の別のライブラリにして、
+	# 元 (kay_a) が、焼き込みで書き換わらないようにする (同じ資源を比べると、何を作っても成功してしまう)
+	check(player_a.get_animation_library("") == player_b.get_animation_library(""), "(確認) 何もしないと、2 つのインスタンスは、ライブラリを共有する (資源の共有)")
+	player_b.remove_animation_library("")
+	player_b.add_animation_library("", AnimationLibrary.new())
 	var identity := {"bones": {}, "hip": "hips"}
 	for bone in ["hips", "chest", "head", "upperarm.l", "lowerarm.l", "hand.l", "upperarm.r", "lowerarm.r", "hand.r", "upperleg.l", "lowerleg.l", "foot.l", "upperleg.r", "lowerleg.r", "foot.r"]:
 		identity.bones[bone] = bone
 	var names := ["Walking_A", "Running_A", "1H_Melee_Attack_Slice_Diagonal", "Death_A", "Dodge_Left"]
 	var kay_result := CharacterRetarget.bake_all(sk_a, player_a, sk_b, player_b, identity, names)
 	check(kay_result.error == "" and kay_result.baked.size() == names.size(), "KayKit → KayKit: 全ての動きを付け替えた")
+	var separate := true
+	for name: String in names:
+		separate = separate and player_a.get_animation(name) != player_b.get_animation(name)
+	check(separate, "KayKit → KayKit: 比べる動きは、別の資源 (元は、書き換わっていない)")
 	var worst_angle := 0.0
 	var worst_position := 0.0
 	for name: String in names:
@@ -237,7 +259,7 @@ func _init() -> void:
 			var rebuilt_frame := CharacterRetarget.pose_at(sk_b, rebuilt, t)
 			for bone: String in identity.bones:
 				var i := sk_a.find_bone(bone)
-				worst_angle = maxf(worst_angle, rad_to_deg((source_frame[i].basis.orthonormalized().get_rotation_quaternion().inverse() * rebuilt_frame[i].basis.orthonormalized().get_rotation_quaternion()).get_angle()))
+				worst_angle = maxf(worst_angle, rad_to_deg(source_frame[i].basis.orthonormalized().get_rotation_quaternion().angle_to(rebuilt_frame[i].basis.orthonormalized().get_rotation_quaternion())))  # angle_to: 符号が逆 (同じ回転) でも、正しい角度
 			var hip := sk_a.find_bone("hips")
 			worst_position = maxf(worst_position, source_frame[hip].origin.distance_to(rebuilt_frame[hip].origin))
 	check(worst_angle < 0.5, "KayKit → KayKit: 付け替えた動きが、元の姿勢を再現する (骨の向きのずれの最大 %.3f°)" % worst_angle)
@@ -286,6 +308,25 @@ func _init() -> void:
 	check(small_both and aligned_both, "ひねりの補正: 元の法線の表裏が逆でも、平らな面が揃い、追加の回転は 90° 以下 (刃を、ひっくり返さない)")
 	var untwisted := CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY)
 	check(absf((untwisted * target_normal).dot(Vector3.UP)) < 0.5, "(確認) 法線を渡さなければ、刃は、ひねりがずれたまま (補正の効果を、見分けられる)")
+	# 断面が等方 (丸い、四角い) で、薄い方向がない刃: 法線はゼロ (ひねりを、任意の向きに補正しない)
+	var round_blade := PackedVector3Array()
+	for x in [-0.05, 0.05]:
+		for y in [-0.05, 0.05]:
+			for z in [0.0, 1.0]:
+				round_blade.append(Vector3(x, y, z))
+	check(CharacterRetarget.flat_normal(round_blade, Vector3(0, 0, 1)) == Vector3.ZERO, "刃の平らな面の法線: 断面が等方なら、ゼロ (薄い方向がない)")
+	var round_twist := CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY, source_normal, CharacterRetarget.flat_normal(round_blade, Vector3(0, 0, 1)))
+	check(round_twist == CharacterRetarget.grip_basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Basis.IDENTITY), "ひねりの補正: 法線がゼロなら、ひねりは補正しない (刃の向きだけ揃える)")
+	# 向きの回転: ゼロのベクトルは補正なし。任意の軸の真逆でも、正しく回る
+	check(CharacterRetarget._rotation_between(Vector3.ZERO, Vector3.UP) == Basis.IDENTITY and CharacterRetarget._rotation_between(Vector3.UP, Vector3.ZERO) == Basis.IDENTITY, "向きの回転: ゼロのベクトルは、補正なし (壊れない)")
+	var opposite_all := true
+	for axis in [Vector3.RIGHT, Vector3.UP, Vector3.BACK, Vector3(1, 1, 0).normalized()]:
+		opposite_all = opposite_all and _near(CharacterRetarget._rotation_between(axis, -axis) * axis, -axis, 0.0001)
+	check(opposite_all, "向きの回転: 真逆の向きは、どの軸でも、正しく回る")
+	# 手首の曲げの頭打ち: 刃と腕の間の角度より大きくは曲げない
+	var clamp_arm := Vector3(-sin(deg_to_rad(30.0)), 0, cos(deg_to_rad(30.0)))
+	check(_near(CharacterRetarget.grip_pitch(90.0, Vector3(0, 0, 1), clamp_arm) * Vector3(0, 0, 1), clamp_arm, 0.0001), "手首の曲げ: 刃と腕の間 (30°) より大きく指定しても、腕の向きで止まる (通り越さない)")
+	check(_near(CharacterRetarget.grip_pitch(120.0, Vector3(0, 0, 1), Vector3(-1, 0, 0)) * Vector3(0, 0, 1), Vector3(-1, 0, 0), 0.0001), "手首の曲げ: 刃と腕が直角で 120° を指定しても、腕の向き (90°) で止まる")
 	# 手首の曲げ: 刃 (前 = +z) を、前腕の延長 (肘から手へ。右手は -x) へ近づける。腕の軸まわりに回す (前腕のひねり) のではない
 	var blade_forward := Vector3(0, 0, 1)
 	var forearm_right := Vector3(-1, 0, 0)
@@ -372,10 +413,46 @@ func _init() -> void:
 	check(all_animations, "ゲームが使う全ての動き (ANIMATIONS) が、付け替えで揃う")
 	if local_model.animation_player != null:
 		check(local_model.animation_player.get_animation("Idle").loop_mode == Animation.LOOP_LINEAR and local_model.animation_player.get_animation("Dodge_Left").loop_mode == Animation.LOOP_NONE, "動きの、繰り返しの設定が、状態に合う (待機は繰り返す、回避は 1 回)")
+	check(is_equal_approx(local_model.last_horizontal_scale, 1.0), "腰の水平の移動の倍率: 先 (KayKit) も、同じ倍率で拡大縮小されるので、打ち消す (元と先が同じモデルなら 1。%.3f)" % local_model.last_horizontal_scale)
+	check(is_equal_approx(CharacterModel.horizontal_scale_for(0.9, 0.45), 2.0) and is_equal_approx(CharacterModel.horizontal_scale_for(0.8, 0.0), 0.8), "腰の水平の移動の倍率: 元の倍率 ÷ 先の倍率 (先の倍率が 0 なら、元のまま)")
 	local_model.play_state("walk")
 	check(local_model.animation_player != null and local_model.animation_player.current_animation == "Walking_A", "play_state が、付け替えた動きを流す")
 	CharacterRetarget.PROFILES.pop_back()
 	local_model.model.queue_free()
+
+	# ============ 起動の引数 --player-model= ============
+	check(CharacterModel.path_from_args(PackedStringArray()) == "" and CharacterModel.path_from_args(PackedStringArray(["--world=/x.glb"])) == "", "引数: --player-model= がなければ、空")
+	check(CharacterModel.path_from_args(PackedStringArray(["--world=/x.glb", "--player-model=/a b/c=d.glb"])) == "/a b/c=d.glb", "引数: 値に、空白や = を含んでもよい (他の引数と並んでいても)")
+	check(CharacterModel.path_from_args(PackedStringArray(["--player-model="])) == "", "引数: 値が空なら、空")
+	check(CharacterModel.path_from_args(PackedStringArray(["--player-model=/first.glb", "--player-model=/second.glb"])) == "/first.glb", "引数: 複数あれば、最初のもの")
+
+	# ============ 読み込みの失敗の経路: 壊れた GLB、骨格がない GLB、骨格が合わない GLB (作ったノードを、全て解放する) ============
+	var fixtures := ProjectSettings.globalize_path("user://character_retarget_test")
+	DirAccess.make_dir_recursive_absolute(fixtures)
+	var corrupt := fixtures + "/corrupt.glb"
+	var corrupt_file := FileAccess.open(corrupt, FileAccess.WRITE)
+	corrupt_file.store_string("これは GLB ではありません")
+	corrupt_file.close()
+	var plain := Node3D.new()
+	var plain_box := MeshInstance3D.new()
+	plain_box.mesh = BoxMesh.new()
+	plain.add_child(plain_box)
+	var plain_state := GLTFState.new()
+	var plain_document := GLTFDocument.new()
+	plain_document.append_from_scene(plain, plain_state)
+	var no_skeleton := fixtures + "/no_skeleton.glb"
+	plain_document.write_to_filesystem(plain_state, no_skeleton)
+	plain.free()
+	for failing: Array in [["壊れた GLB", corrupt], ["骨格がない GLB", no_skeleton], ["骨格が対応表に合わない GLB", ProjectSettings.globalize_path(MINION)]]:
+		var failing_model := CharacterModel.new()
+		model_node.add_child(failing_model)
+		var orphans_before: float = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		var loaded_failing: bool = failing_model._load_external(failing[1])
+		var orphans_after: float = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+		check(not loaded_failing and failing_model.model == null and orphans_after == orphans_before, "%s: 失敗して、model は空のまま、作ったノードも残らない (孤立ノード %d → %d)" % [failing[0], int(orphans_before), int(orphans_after)])
+		failing_model.queue_free()
+	DirAccess.remove_absolute(corrupt)
+	DirAccess.remove_absolute(no_skeleton)
 
 	await process_frame
 	print("\n%d 件失敗" % failures.size() if not failures.is_empty() else "\n全て成功")
