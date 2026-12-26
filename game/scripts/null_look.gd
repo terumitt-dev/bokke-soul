@@ -6,9 +6,16 @@ extends RefCounted
 # 使い方:
 #   NullLook.apply(モデルのノード, 0.6, 個体の番号)   … 0.6 の度合いで付ける (0〜1)。0 以下は、元に戻す
 #   NullLook.clear(モデルのノード)                   … 元の素材に戻す
+# 引き継ぐのは、基本色 (色とテクスチャ)、粗さ、金属、発光 (色と強さ) だけ。法線マップ、粗さ・金属のテクスチャ、発光のテクスチャ、
+#   UV の拡大・ずらし、頂点カラー、透明 (アルファ) は、引き継がない (これらを使うモデルは、見た目が変わる。必要になったら足す)。
+# メッシュ全体の上書き素材 (material_override) は、面ごとの上書きより優先されるので、StandardMaterial3D なら、そちらを差し替える (clear で戻す)。
+#   それ以外の素材 (ShaderMaterial など) は、触らない。
+# apply のあとで、ほかのコードが素材を上書きすると、clear は、その素材を、元の素材で上書きする (apply と clear の間に、素材を変えないこと)。
+# 面の番号で記録するので、apply のあとに、メッシュ (mesh) を差し替えると、clear は、正しく戻せない
 
 const SHADER_PATH := "res://shaders/null_look.gdshader"
 const META_ORIGINAL := "null_look_original"  # メッシュのメタデータ。差し替える前の、面ごとの上書き素材 ({面の番号: 素材 or null})
+const META_OVERRIDE := "null_look_override"  # メッシュのメタデータ。差し替える前の、メッシュ全体の上書き素材 (material_override)
 
 static var _shader: Shader
 
@@ -25,6 +32,19 @@ static func apply(root: Node, amount: float, seed_value: float = 0.0) -> int:
 	var count := 0
 	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		if mesh.mesh == null:
+			continue
+		if mesh.material_override != null:
+			# メッシュ全体の上書きがあると、面ごとの素材は、描画に使われない。全体の上書きの方を、専用の素材にする
+			var whole := mesh.material_override
+			if not _is_null_look(whole):
+				if not (whole is StandardMaterial3D):
+					continue  # 専用にできない (ShaderMaterial など)。そのまま
+				mesh.set_meta(META_OVERRIDE, whole)
+				whole = _make_material(whole)
+				mesh.material_override = whole
+			(whole as ShaderMaterial).set_shader_parameter("amount", degree)
+			(whole as ShaderMaterial).set_shader_parameter("seed", seed_value)
+			count += mesh.mesh.get_surface_count()
 			continue
 		for surface in mesh.mesh.get_surface_count():
 			var current := mesh.get_surface_override_material(surface)
@@ -48,6 +68,9 @@ static func clear(root: Node) -> void:
 	if root == null:
 		return
 	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if mesh.has_meta(META_OVERRIDE):
+			mesh.material_override = mesh.get_meta(META_OVERRIDE)
+			mesh.remove_meta(META_OVERRIDE)
 		if not mesh.has_meta(META_ORIGINAL):
 			continue
 		var originals: Dictionary = mesh.get_meta(META_ORIGINAL)
